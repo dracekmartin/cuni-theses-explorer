@@ -849,11 +849,23 @@ in one place and points to where the parts apply them.
   model adapters and the other replaceable parts of the core. Configuration refers to
   these names, never to import paths (section 4.1).
 - A new searcher, step, index builder or model adapter is a new class in a module of its
-  own, registered under a name. The existing code changes only by that registration
+  own, registered under a name by one line in `explorer.registrations`. The existing code
+  changes only by that line
   (decision [0006](decisions/0006-search-core-with-replaceable-searchers.md)).
-- `explorer_models_local` announces its in-process adapters to the registry by an entry
-  point, so the core and the programs never import it and run without torch (decision
-  [0004](decisions/0004-models-at-query-time.md)).
+- Each interface defines its kind next to itself, such as `EMBEDDING` in
+  `explorer.models.embedding`. A part is registered with a factory: the pydantic model of
+  its parameters, the function that builds it, a small configuration for the contract
+  suite of its kind, what it needs to run (PostgreSQL or a real model) and whether it is
+  a fake model. `setups check` thus checks the parameters of a part without building it,
+  so it loads no model.
+- `explorer.registrations` imports the parts of the core, so it lies above every other
+  module of the core. The registry lies just above the domain types and the base of the
+  configuration models, so every interface can define its kind and every part its
+  factory.
+- `explorer_models_local` announces its in-process adapters by an entry point in the
+  group `explorer.<kind>`, such as `explorer.embedding`. The registry imports such an
+  adapter only when it builds one, so the core and the programs run without torch
+  (decision [0004](decisions/0004-models-at-query-time.md)).
 
 ### 7.2 Versions, snapshots and fingerprints
 

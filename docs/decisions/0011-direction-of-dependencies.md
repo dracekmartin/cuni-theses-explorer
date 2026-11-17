@@ -44,8 +44,11 @@ cannot slip past the checks.
 - The rules are only as strict as the declared dependencies: torch added to the core's
   `pyproject.toml` passes deptry. The CI job without torch and the review of every change
   to a `pyproject.toml` catch that.
-- Layers express only an order. The adapters sit at the top because nothing in the core
-  imports them, so they could import the search core and the check would not notice.
+- Layers express only an order. The adapters sit above the rest of the core because only
+  `explorer.registrations` and `explorer.testing` import them, so they could import the
+  search core and the check would not notice. Since 2026-11-17 those two layers sit above
+  the adapters, and the registry and the base of the configuration models sit just above
+  the domain types.
 - deptry finds the import name of a package of the workspace by the naming rule of
   decision 0010.
 - deptry joins CI once the packages of the skeleton contain code. Until then it reports

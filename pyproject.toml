@@ -185,14 +185,19 @@ containers = ["explorer"]
 # A new subpackage fails the check until it is placed in a layer.
 exhaustive = true
 layers = [
+    # Puts the parts of the core into the registry, so it may import all of them, fakes included.
+    "registrations",
     # Helpers for tests may use the whole core (decision 0018).
     "testing",
-    # Nothing in explorer imports the adapters, the registry finds them by name.
+    # Only the two layers above import the adapters, the rest of the core finds them by name.
     "adapters",
     "overview | explanations | maps",
     "search",
     "indexes",
     "catalog | harvest | texts | models",
+    # Every interface defines its kind here, and every part has a model of parameters.
+    "registry",
+    "config",
     "domain",
 ]
 

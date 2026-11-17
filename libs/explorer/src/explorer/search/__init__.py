@@ -1,1 +1,1 @@
-"""The search core: Searcher, registry, steps, platform wrapper, query analysis."""
+"""The search core: Searcher, steps, setup loader, platform wrapper, query analysis."""
