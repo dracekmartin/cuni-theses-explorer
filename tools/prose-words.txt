@@ -8,6 +8,7 @@
 !; .md .tex .txt
 ~pomlcka_s_mezerami (?<=[^\s|>\d])[\x20\xa0]–(?:[\x20\xa0]|\r?\n[\x20\t]*)(?=[^\s\d|]) .md .tex .txt
 ~dve_pomlcky_s_mezerami (?<=[^\s|>\d-])[\x20~]--(?!-)(?:\x20|\r?\n[\x20\t]*)(?=[^\s\d|]) .md .tex .txt
+~reference_to_a_decision_record (?i)(?:\b(?:decisions?|rozhodnut\w*)\s\d{4}\b|\bsections?\s\d+\.\d+|\(00\d\d\)) .py .pyi .toml .yml .yaml .ts .tsx .js
 [en]
 honest
 honestly
