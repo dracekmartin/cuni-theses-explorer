@@ -3,7 +3,9 @@
 Date: 2026-09-09. Status: accepted. Decision 0013 replaces pyright with its fork
 basedpyright, with the same modes. Decision 0023 replaces pre-commit with git hooks in
 `tools/hooks/`, which check only ruff and the commit message, and leaves the other checks
-to `tools/check.py` and CI.
+to `tools/check.py` and CI. The gates and the kinds of tests are now set by decisions 0018
+to 0025, the rules of the code by decisions 0010 to 0017. The two regimes of quality and
+the review of every commit by the author still hold as written here.
 
 ## Context
 

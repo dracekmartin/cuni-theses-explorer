@@ -2,7 +2,9 @@
 
 Date: 2026-11-17. Status: accepted. Decision 0024 adds the check of prose to both hooks and
 to the job `commit-messages`, and `uv audit` to `tools/check.py` and `live.yml`. Decision
-0025 limits a message to its subject and a scope to the names of folders.
+0025 limits a message to its subject and a scope to the names of folders. Since
+2026-11-17 `tools/check.py` runs the tests of each experiment in a process of its own,
+because every experiment has a module `common` and one process imports only the first.
 
 ## Context
 

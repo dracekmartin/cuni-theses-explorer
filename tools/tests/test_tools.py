@@ -307,3 +307,21 @@ def test_the_folders_do_not_depend_on_the_current_folder(
 ) -> None:
     monkeypatch.chdir(TOOLS)
     assert {"tools", "decisions", "experiments"} <= commit_message.folders(["HEAD"])
+
+
+def test_only_experiments_with_tests_get_a_run_of_their_own(tmp_path: Path) -> None:
+    for name in ("01-probe", "02-set"):
+        (tmp_path / "experiments" / name).mkdir(parents=True)
+    (tmp_path / "experiments" / "02-set" / "test_build.py").touch()
+    (tmp_path / "experiments" / "02-set" / "test_more.py").touch()
+    (tmp_path / "experiments" / "03-deep" / "tests").mkdir(parents=True)
+    (tmp_path / "experiments" / "03-deep" / "tests" / "test_inner.py").touch()
+    assert check.experiments_with_tests(tmp_path) == [
+        tmp_path / "experiments" / "02-set",
+        tmp_path / "experiments" / "03-deep",
+    ]
+
+
+def test_a_failed_fix_is_not_a_failure_of_the_run() -> None:
+    steps = check.fix_steps(["tools/check.py"])
+    assert [step.counts for step in steps] == [False, False]

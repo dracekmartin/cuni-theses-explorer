@@ -34,6 +34,8 @@ class Step:
     name: str
     args: list[str]
     cwd: Path = ROOT
+    # A fix fails on what it cannot fix, which the checks after it report anyway.
+    counts: bool = True
 
 
 @dataclass(frozen=True)
@@ -48,6 +50,13 @@ def packages() -> list[Path]:
     """Return the folders of the packages of the workspace."""
     found = [*ROOT.glob("libs/*/pyproject.toml"), *ROOT.glob("apps/*/pyproject.toml")]
     return sorted(path.parent for path in found)
+
+
+def experiments_with_tests(root: Path = ROOT) -> list[Path]:
+    """Return the folders of the experiments that have tests."""
+    experiments = root / "experiments"
+    found = experiments.glob("*/**/test_*.py")
+    return sorted({experiments / path.relative_to(experiments).parts[0] for path in found})
 
 
 def _is_docstring(statement: ast.stmt) -> bool:
@@ -125,8 +134,14 @@ def fix_steps(names: list[str]) -> list[Step]:
     if not files:
         return []
     return [
-        Step("fixes (ruff)", ["ruff", "check", "--fix", "--force-exclude", "--", *files]),
-        Step("formatting (ruff)", ["ruff", "format", "--force-exclude", "--", *files]),
+        Step(
+            "fixes (ruff)",
+            ["ruff", "check", "--fix", "--force-exclude", "--", *files],
+            counts=False,
+        ),
+        Step(
+            "formatting (ruff)", ["ruff", "format", "--force-exclude", "--", *files], counts=False
+        ),
     ]
 
 
@@ -150,6 +165,13 @@ def full_run(fix: list[str]) -> list[Step | Check]:
             ["coverage", "run", "-m", "pytest", "-m", "not model", "--durations=10"],
         ),
         Step("coverage", ["coverage", "report", "--omit=libs/explorer-models-local/*"]),
+        # Each in a process of its own, because every experiment has its own module common.
+        *(
+            Step(
+                f"tests of {folder.name} (pytest)", ["pytest", folder.relative_to(ROOT).as_posix()]
+            )
+            for folder in experiments_with_tests()
+        ),
     ]
 
 
@@ -234,7 +256,7 @@ def run(steps: list[Step | Check], *, verbose: bool) -> list[str]:
     for step in steps:
         if verbose:
             print(f"\n==> {step.name}", flush=True)
-        if not _passes(step):
+        if not _passes(step) and (isinstance(step, Check) or step.counts):
             failed.append(step.name)
     return failed
 

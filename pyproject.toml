@@ -89,7 +89,9 @@ reportIgnoreCommentWithoutRule = "error"
 reportUnnecessaryTypeIgnoreComment = "error"
 
 [tool.pytest]
-testpaths = ["experiments", "eval", "libs", "apps", "tools"]
+# Each experiment has its own module common, and one process would import only the first
+# of them, so tools/check.py runs the tests of each experiment in a process of its own.
+testpaths = ["eval", "libs", "apps", "tools"]
 # importlib lets test files in different packages share a name.
 addopts = ["-q", "--import-mode=importlib"]
 # A marker with a typo stops the run (decision 0018). pytest is pinned in uv.lock.
