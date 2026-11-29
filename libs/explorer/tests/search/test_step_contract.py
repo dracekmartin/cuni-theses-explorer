@@ -8,7 +8,7 @@ from explorer.domain import ConfigurationError
 from explorer.models.embedding import EncoderSpec, Vector
 from explorer.registrations import builtin_registry
 from explorer.registry import Need
-from explorer.search.aggregate import best_chunk
+from explorer.search.aggregate import rank_by_best_chunk
 from explorer.search.analysis import QueryAnalyzer
 from explorer.search.builds import DenseIndex
 from explorer.search.candidates import ChunkRanking, Ranking, ThesisRanking, Unit
@@ -53,7 +53,7 @@ def _input_units(step: Step) -> list[Unit]:
     for unit in Unit:
         units = [unit] * len(step.inputs)
         try:
-            step.unit(units)
+            step.find_output_unit(units)
         except ConfigurationError:
             continue
         return units
@@ -61,19 +61,19 @@ def _input_units(step: Step) -> list[Unit]:
 
 
 def _inputs(step: Step, chunks: ChunkRanking) -> list[Ranking]:
-    theses = best_chunk(chunks)
+    theses = rank_by_best_chunk(chunks)
     return [chunks if unit is Unit.CHUNKS else theses for unit in _input_units(step)]
 
 
 def _run(step: Step, text: str = "sluneční energie v bateriích") -> Ranking:
     query = _query(text)
-    vector: Vector = query.embedding(FAKE_ENCODER)
-    return step.run(query, _inputs(step, _INDEX.nearest(vector, 6)), _indexes(step))
+    vector: Vector = query.find_embedding(FAKE_ENCODER)
+    return step.run(query, _inputs(step, _INDEX.find_nearest(vector, 6)), _indexes(step))
 
 
 def test_step_returns_what_it_declares(step: Step) -> None:
     ranks = Unit.CHUNKS if isinstance(_run(step), ChunkRanking) else Unit.THESES
-    assert ranks is step.unit(_input_units(step))
+    assert ranks is step.find_output_unit(_input_units(step))
 
 
 def test_step_ranks_by_score_and_breaks_ties_by_id(step: Step) -> None:
@@ -112,13 +112,17 @@ def test_step_reads_only_the_embeddings_of_its_indexes(step: Step) -> None:
     # An encoder other than the one the other tests use, so a step that ignores it fails.
     other = EncoderSpec(FAKE_ENCODER.name, {"dimension": 32})
     index = FakeDenseIndex(SAMPLE_CHUNKS, encoder=other)
-    inputs = _inputs(step, index.nearest(_query("sluneční energie", [other]).embedding(other), 6))
+    inputs = _inputs(
+        step, index.find_nearest(_query("sluneční energie", [other]).find_embedding(other), 6)
+    )
     indexes = _indexes(step, index)
     query = _query("sluneční energie", [index.encoder for index in indexes.values()])
     step.run(query, inputs, indexes)
 
 
 def test_theses_keep_the_chunks_behind_them() -> None:
-    ranking = best_chunk(_INDEX.nearest(_query("pivovarnictví").embedding(FAKE_ENCODER), 9))
+    ranking = rank_by_best_chunk(
+        _INDEX.find_nearest(_query("pivovarnictví").find_embedding(FAKE_ENCODER), 9)
+    )
     assert isinstance(ranking, ThesisRanking)
     assert all(t.chunks and t.chunks[0].score == t.score for t in ranking.candidates)

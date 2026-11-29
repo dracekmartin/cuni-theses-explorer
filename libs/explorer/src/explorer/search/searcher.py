@@ -1,4 +1,8 @@
-"""The interface of a whole search, which the API and the evaluation call through the platform."""
+"""The interface of a whole search, which `PlatformWrapper` runs for every query.
+
+A searcher gets a query after its analysis and returns ranked theses with a trace of what
+each step returned. `PipelineSearcher` is the only searcher so far.
+"""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -11,7 +15,11 @@ from explorer.search.query import Query
 
 @dataclass(frozen=True, slots=True)
 class TraceEntry:
-    """What one stage of a search returned and how long it took."""
+    """What one stage of a search returned and how long it took.
+
+    Maintainers will read the trace to see why a thesis was found, the evaluation to time
+    the steps.
+    """
 
     # The name of a step in the setup, or a stage of the platform, such as `analysis`.
     stage: str
@@ -28,7 +36,7 @@ class SearchResult:
 
 
 class Searcher(Protocol):
-    """Finds theses for an analyzed query."""
+    """Finds theses for a query after its analysis."""
 
     @property
     def indexes(self) -> Mapping[str, DenseIndex]:
@@ -37,7 +45,7 @@ class Searcher(Protocol):
 
     @property
     def settings(self) -> Mapping[str, object]:
-        """Return its configuration with the defaults filled in, as plain JSON values."""
+        """Return its configuration with defaults as plain JSON, which the fingerprint hashes."""
         ...
 
     def search(self, query: Query, limit: int) -> SearchResult:

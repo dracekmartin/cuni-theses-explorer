@@ -10,7 +10,7 @@ from explorer.models.embedding import EncoderCache
 from explorer.registrations import builtin_registry
 from explorer.search.analysis import QueryAnalyzer
 from explorer.search.builds import IndexBuild
-from explorer.search.setups import LoadedSetup, fingerprint, load_setup
+from explorer.search.setups import LoadedSetup, compute_fingerprint, load_setup
 from explorer.testing.fake_index import (
     FAKE_ENCODER,
     SAMPLE_CHUNKS,
@@ -134,4 +134,4 @@ def test_fingerprint_does_not_depend_on_the_order_of_keys(
     builds = {name: IndexBuild(f"build-{name}", snapshot) for name, snapshot in snapshots.items()}
     turned = {name: builds[name] for name in reversed(list(builds))}
     flipped = cast("dict[str, object]", _reversed(settings))
-    assert fingerprint(settings, builds) == fingerprint(flipped, turned)
+    assert compute_fingerprint(settings, builds) == compute_fingerprint(flipped, turned)

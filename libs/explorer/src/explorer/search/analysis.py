@@ -1,4 +1,8 @@
-"""The query analyzer: the language of a query and the embeddings that a setup needs."""
+"""`QueryAnalyzer`, which `PlatformWrapper` runs once for every query before the searcher.
+
+It finds the language of the query and embeds the query with each encoder that the setup
+needs.
+"""
 
 from collections.abc import Mapping
 
@@ -13,13 +17,13 @@ _KNOWN_WORDS = 0.5
 
 
 class QueryAnalyzer:
-    """Turns the text of a query into a query that the searcher of one setup reads."""
+    """Turns the text of a query into the `Query` that the searcher of one setup reads."""
 
     def __init__(self, encoders: Mapping[str, EmbeddingProvider]) -> None:
         self._encoders = dict(encoders)
 
     def analyze(self, text: str, ui_language: Language | None) -> Query:
-        """Return the query with its language and one embedding per encoder of the setup."""
+        """Return the query with its language and one vector for each encoder of the setup."""
         language, confidence = query_language(text)
         embeddings = {
             key: encoder.embed_queries([text])[0] for key, encoder in self._encoders.items()

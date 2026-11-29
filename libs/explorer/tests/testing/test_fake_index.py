@@ -18,7 +18,7 @@ def test_nearest_chunks_come_first_and_a_tie_goes_to_the_lower_id() -> None:
             FakeChunk(2, "fake-c", "pivo a chmel"),
         ]
     )
-    ranking = index.nearest(_vector("pivo a chmel"), 2)
+    ranking = index.find_nearest(_vector("pivo a chmel"), 2)
     assert [chunk.chunk_id for chunk in ranking.candidates] == [2, 3]
 
 
@@ -29,11 +29,11 @@ def test_fake_index_refuses_an_encoder_other_than_the_fake_one() -> None:
 
 def test_unknown_index_has_no_build() -> None:
     with pytest.raises(ConfigurationError, match=r"'chunks\.missing' has no finished build"):
-        FakeCurrentBuilds({}).dense("chunks.missing")
+        FakeCurrentBuilds({}).find_dense_index("chunks.missing")
 
 
 def test_builds_remember_the_names_they_were_asked() -> None:
     builds = FakeCurrentBuilds({}, every_name=FakeDenseIndex([]))
-    builds.dense("chunks.one")
-    builds.dense("chunks.two")
+    builds.find_dense_index("chunks.one")
+    builds.find_dense_index("chunks.two")
     assert builds.asked == {"chunks.one", "chunks.two"}

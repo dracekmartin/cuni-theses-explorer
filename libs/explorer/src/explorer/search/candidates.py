@@ -1,4 +1,8 @@
-"""Ranked lists of chunks and theses that the steps of a search pass to each other."""
+"""Rankings that the steps of a search pass to each other.
+
+A step of a search, such as `source.dense.v1`, returns a `ChunkRanking` or a
+`ThesisRanking`, and the next step reads it.
+"""
 
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -8,11 +12,11 @@ from typing import Literal
 from explorer.domain import ChunkId, ThesisId, Version
 
 type ChunkSource = Literal["body", "metadata"]
-"""Where a chunk comes from: the text of the thesis, or its title, keywords and abstract."""
+"""Where a chunk comes from: `body` from the text, `metadata` from title, keywords and abstract."""
 
 
 class Unit(StrEnum):
-    """What a ranking ranks."""
+    """Whether a ranking holds chunks or theses, which `PipelineSearcher` checks between steps."""
 
     CHUNKS = "chunks"
     THESES = "theses"
@@ -20,7 +24,7 @@ class Unit(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class ScoredChunk:
-    """A chunk of one version of a thesis with its score."""
+    """A chunk of one version of a thesis with the score that a step gave it."""
 
     chunk_id: ChunkId
     thesis_id: ThesisId
@@ -31,7 +35,7 @@ class ScoredChunk:
 
 @dataclass(frozen=True, slots=True)
 class ScoredThesis:
-    """A version of a thesis with its score and the chunks behind it, the best first."""
+    """A version of a thesis with its score and the chunks that matched the query, best first."""
 
     thesis_id: ThesisId
     version: Version
@@ -41,12 +45,12 @@ class ScoredThesis:
 
 @dataclass(frozen=True, slots=True)
 class ChunkRanking:
-    """Chunks from the highest score, a tie broken by the id of the chunk."""
+    """Chunks from the highest score down, a tie broken by the lower id of the chunk."""
 
     candidates: tuple[ScoredChunk, ...]
 
     def __post_init__(self) -> None:
-        """Put the chunks in the order of the ranking and refuse a chunk that comes twice."""
+        """Sort the chunks into the order of the ranking and refuse a chunk that comes twice."""
         # Ties go by the id, so the order of equal scores does not depend on chance.
         ordered = tuple(sorted(self.candidates, key=lambda c: (-c.score, c.chunk_id)))
         if len({c.chunk_id for c in ordered}) < len(ordered):
@@ -54,35 +58,35 @@ class ChunkRanking:
         object.__setattr__(self, "candidates", ordered)
 
     @classmethod
-    def of(cls, chunks: Iterable[ScoredChunk]) -> "ChunkRanking":
-        """Return the ranking of the chunks."""
+    def from_chunks(cls, chunks: Iterable[ScoredChunk]) -> "ChunkRanking":
+        """Return the ranking of chunks given in any order."""
         return cls(tuple(chunks))
 
-    def top(self, count: int) -> "ChunkRanking":
-        """Return the first chunks of the ranking."""
+    def keep_best(self, count: int) -> "ChunkRanking":
+        """Return a ranking of only the `count` best chunks."""
         return ChunkRanking(self.candidates[:count])
 
 
 @dataclass(frozen=True, slots=True)
 class ThesisRanking:
-    """Theses from the highest score, a tie broken by the id of the thesis."""
+    """Theses from the highest score down, a tie broken by the lower id of the thesis."""
 
     candidates: tuple[ScoredThesis, ...]
 
     def __post_init__(self) -> None:
-        """Put the theses in the order of the ranking and refuse a thesis that comes twice."""
+        """Sort the theses into the order of the ranking and refuse a thesis that comes twice."""
         ordered = tuple(sorted(self.candidates, key=lambda t: (-t.score, t.thesis_id)))
         if len({t.thesis_id for t in ordered}) < len(ordered):
             raise ValueError("a thesis comes twice in a ranking")
         object.__setattr__(self, "candidates", ordered)
 
     @classmethod
-    def of(cls, theses: Iterable[ScoredThesis]) -> "ThesisRanking":
-        """Return the ranking of the theses."""
+    def from_theses(cls, theses: Iterable[ScoredThesis]) -> "ThesisRanking":
+        """Return the ranking of theses given in any order."""
         return cls(tuple(theses))
 
-    def top(self, count: int) -> "ThesisRanking":
-        """Return the first theses of the ranking."""
+    def keep_best(self, count: int) -> "ThesisRanking":
+        """Return a ranking of only the `count` best theses."""
         return ThesisRanking(self.candidates[:count])
 
 

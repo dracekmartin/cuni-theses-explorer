@@ -1,4 +1,10 @@
-"""PipelineSearcher, the default searcher, which runs the step tree of a setup file."""
+"""`PipelineSearcher`, which runs the steps that a setup file names.
+
+A setup is one TOML file in `config/setups/`, such as `bge-m3-dense.toml`. It lists steps,
+each step names the steps whose rankings it reads, and `output` names the step whose
+ranking of theses is the result. `load_setup` reads the file into `SetupFile` and builds
+the searcher from it.
+"""
 
 import time
 from collections.abc import Mapping
@@ -17,9 +23,9 @@ from explorer.search.steps import STEP, Step
 
 
 class StepTable(ConfigModel):
-    """One table `[steps.<name>]` of a setup file: the type of the step and its parameters."""
+    """One table `[steps.<name>]` of a setup file: the type of the step and its other keys."""
 
-    # The factory of the type checks the other keys, so they stay as they are here.
+    # The factory of the step type checks the other keys, so they stay as they are here.
     model_config = ConfigDict(extra="allow")
 
     name: str
@@ -27,12 +33,12 @@ class StepTable(ConfigModel):
 
     @property
     def params(self) -> dict[str, object]:
-        """Return the keys of the table other than the type."""
+        """Return the keys of the table other than the name and the type."""
         return dict(self.model_extra or {})
 
 
 class SetupFile(ConfigModel):
-    """A setup file in `config/setups/`: a name and a tree of named steps."""
+    """The content of a setup file: its name, the step of the result and the steps."""
 
     name: str = Field(min_length=1)
     # The step whose ranking of theses is the result.
@@ -41,18 +47,18 @@ class SetupFile(ConfigModel):
 
     @model_validator(mode="before")
     @classmethod
-    def _named_steps(cls, content: object) -> object:
+    def _steps_from_tables(cls, content: object) -> object:
         # TOML gives a table of tables, and a configuration model holds no dict.
-        fields = _table(content)
+        fields = _as_table(content)
         if fields is None or "steps" not in fields:
             return content
-        steps = _table(fields["steps"])
+        steps = _as_table(fields["steps"])
         if steps is None:
             # An array [[steps]] could name a step twice, and the last one would win.
             raise ValueError("the steps are tables [steps.<name>]")
         named: list[object] = []
         for name, value in steps.items():
-            table = _table(value)
+            table = _as_table(value)
             if table is not None and "name" in table:
                 raise ValueError(f"step {name!r} has a key name, the table gives the name")
             named.append({**table, "name": name} if table is not None else value)
@@ -60,14 +66,17 @@ class SetupFile(ConfigModel):
         return fields
 
     @model_validator(mode="after")
-    def _known_output(self) -> Self:
+    def _check_output(self) -> Self:
         if self.output not in {table.name for table in self.steps}:
             raise ValueError(f"the output {self.output!r} is not a step")
         return self
 
 
 class PipelineSearcher:
-    """Runs the steps of a setup in the order of the tree, each after the steps it reads."""
+    """Runs the steps of a setup, each after the steps it reads.
+
+    `load_setup` builds it, and `PlatformWrapper` calls `search` for every query.
+    """
 
     def __init__(self, setup: SetupFile, registry: Registry, builds: CurrentBuilds) -> None:
         self._output = setup.output
@@ -79,11 +88,11 @@ class PipelineSearcher:
             checked = factory.check(table.params, source)
             self._steps[table.name] = factory.create(table.params, source)
             self._settings[table.name] = {"type": table.type, **checked.model_dump(mode="json")}
-        self._order = _order(self._steps, self._output)
+        self._order = _order_steps(self._steps, self._output)
         _check_units(self._steps, self._order, self._output)
         # Each name once, so every search reads the builds that served the specs at this moment.
         names = sorted({index for step in self._steps.values() for index in step.indexes})
-        self._indexes = {name: builds.dense(name) for name in names}
+        self._indexes = {name: builds.find_dense_index(name) for name in names}
 
     @property
     def indexes(self) -> Mapping[str, DenseIndex]:
@@ -110,15 +119,15 @@ class PipelineSearcher:
         output = rankings[self._output]
         if not isinstance(output, ThesisRanking):
             raise TypeError("the output step returned chunks, the setup loader checks the units")
-        return SearchResult(output.top(limit), tuple(trace))
+        return SearchResult(output.keep_best(limit), tuple(trace))
 
 
-def _table(value: object) -> dict[str, object] | None:
+def _as_table(value: object) -> dict[str, object] | None:
     # The keys of a TOML table are always strings.
     return dict(cast("dict[str, object]", value)) if isinstance(value, dict) else None
 
 
-def _order(steps: Mapping[str, Step], output: str) -> tuple[str, ...]:
+def _order_steps(steps: Mapping[str, Step], output: str) -> tuple[str, ...]:
     # Depth first from the output, so every step comes after the steps it reads.
     order: list[str] = []
     visiting: set[str] = set()
@@ -139,7 +148,7 @@ def _order(steps: Mapping[str, Step], output: str) -> tuple[str, ...]:
     visit(output, output)
     unused = sorted(set(steps) - set(order))
     if unused:
-        # A step outside the tree would claim a setting that the search does not use.
+        # A step that the output never reads would claim a setting that the search does not use.
         raise ConfigurationError(f"steps {unused} do not lead to the output {output!r}")
     return tuple(order)
 
@@ -149,7 +158,7 @@ def _check_units(steps: Mapping[str, Step], order: tuple[str, ...], output: str)
     for name in order:
         step = steps[name]
         try:
-            units[name] = step.unit([units[source] for source in step.inputs])
+            units[name] = step.find_output_unit([units[source] for source in step.inputs])
         except ConfigurationError as err:
             raise ConfigurationError(f"step {name!r}: {err}") from err
     if units[output] is not Unit.THESES:

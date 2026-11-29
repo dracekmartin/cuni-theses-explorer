@@ -1,4 +1,8 @@
-"""The platform wrapper, which runs around the searcher of a setup for the API and evaluation."""
+"""`PlatformWrapper`, which the API and the evaluation will call for every query.
+
+It runs around the searcher of one setup: it checks and analyzes the query, runs the
+searcher and drops from the result what DSpace does not publish now.
+"""
 
 import time
 
@@ -7,9 +11,9 @@ from explorer.search.analysis import QueryAnalyzer
 from explorer.search.safety import MAX_QUERY_CHARACTERS, check_query
 from explorer.search.searcher import SearchResult, TraceEntry
 from explorer.search.setups import LoadedSetup
-from explorer.search.visibility import AccessLookup, visible
+from explorer.search.visibility import AccessLookup, hide_unpublished
 
-# A TREC run of the evaluation keeps 100 theses per query, as experiment 05 did.
+# The evaluation keeps 100 theses per query in its TREC runs, the rankings that it scores.
 MAX_LIMIT = 100
 
 
@@ -47,7 +51,7 @@ class PlatformWrapper:
         result = self._setup.searcher.search(query, limit + MAX_LIMIT)
         searched = time.perf_counter()
         access = self._access([thesis.thesis_id for thesis in result.theses.candidates])
-        shown = visible(result.theses, access).top(limit)
+        shown = hide_unpublished(result.theses, access).keep_best(limit)
         trace = (
             TraceEntry("analysis", analyzed - started),
             *result.trace,

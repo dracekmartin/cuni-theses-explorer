@@ -3,7 +3,7 @@ from hypothesis import strategies as st
 
 from explorer.domain import AccessStatus, ChunkId, ThesisAccess, ThesisId, Version
 from explorer.search.candidates import ChunkSource, ScoredChunk, ScoredThesis, ThesisRanking
-from explorer.search.visibility import visible
+from explorer.search.visibility import hide_unpublished
 from explorer.testing.fake_access import FakeAccess
 
 
@@ -15,57 +15,61 @@ def _thesis(thesis_id: str, score: float, version: int = 1, *sources: ChunkSourc
     return ScoredThesis(ThesisId(thesis_id), Version(version), score, chunks)
 
 
-def _shown(ranking: ThesisRanking, access: FakeAccess) -> list[str]:
-    candidates = visible(ranking, access([t.thesis_id for t in ranking.candidates])).candidates
+def _shown_ids(ranking: ThesisRanking, access: FakeAccess) -> list[str]:
+    candidates = hide_unpublished(
+        ranking, access([t.thesis_id for t in ranking.candidates])
+    ).candidates
     return [t.thesis_id for t in candidates]
 
 
 def test_public_theses_stay_in_their_order() -> None:
-    ranking = ThesisRanking.of([_thesis("fake-a", 0.9, 1, "body"), _thesis("fake-b", 0.5)])
-    assert _shown(ranking, FakeAccess("fake-a", "fake-b")) == ["fake-a", "fake-b"]
+    ranking = ThesisRanking.from_theses([_thesis("fake-a", 0.9, 1, "body"), _thesis("fake-b", 0.5)])
+    assert _shown_ids(ranking, FakeAccess("fake-a", "fake-b")) == ["fake-a", "fake-b"]
 
 
 def test_withdrawn_thesis_and_one_the_catalog_lacks_are_dropped() -> None:
-    ranking = ThesisRanking.of([_thesis("fake-a", 0.9), _thesis("fake-b", 0.5)])
+    ranking = ThesisRanking.from_theses([_thesis("fake-a", 0.9), _thesis("fake-b", 0.5)])
     access = FakeAccess("fake-a")
     access.set("fake-a", status=AccessStatus.WITHDRAWN)
-    assert _shown(ranking, access) == []
+    assert _shown_ids(ranking, access) == []
 
 
 def test_older_version_is_dropped() -> None:
-    ranking = ThesisRanking.of([_thesis("fake-a", 0.9, 1, "body")])
+    ranking = ThesisRanking.from_theses([_thesis("fake-a", 0.9, 1, "body")])
     access = FakeAccess()
     access.set("fake-a", version=2)
-    assert _shown(ranking, access) == []
+    assert _shown_ids(ranking, access) == []
 
 
 def test_locked_text_hides_body_chunks_and_keeps_metadata() -> None:
-    ranking = ThesisRanking.of(
+    ranking = ThesisRanking.from_theses(
         [_thesis("fake-a", 0.9, 1, "body"), _thesis("fake-b", 0.5, 1, "body", "metadata")]
     )
     access = FakeAccess()
     access.set("fake-a", status=AccessStatus.TEXT_LOCKED)
     access.set("fake-b", status=AccessStatus.TEXT_LOCKED)
-    shown = visible(ranking, access([ThesisId("fake-a"), ThesisId("fake-b")])).candidates
+    shown = hide_unpublished(ranking, access([ThesisId("fake-a"), ThesisId("fake-b")])).candidates
     assert [t.thesis_id for t in shown] == ["fake-b"]
     assert [c.source for c in shown[0].chunks] == ["metadata"]
     assert shown[0].score == 0.5
 
 
 def test_locked_text_keeps_a_thesis_found_without_chunks() -> None:
-    ranking = ThesisRanking.of([_thesis("fake-a", 0.9)])
+    ranking = ThesisRanking.from_theses([_thesis("fake-a", 0.9)])
     access = FakeAccess()
     access.set("fake-a", status=AccessStatus.TEXT_LOCKED)
-    assert _shown(ranking, access) == ["fake-a"]
+    assert _shown_ids(ranking, access) == ["fake-a"]
 
 
 def test_chunk_of_another_version_is_dropped() -> None:
     old = ScoredChunk(ChunkId(1), ThesisId("fake-a"), Version(1), "body", 0.9)
     new = ScoredChunk(ChunkId(2), ThesisId("fake-a"), Version(2), "body", 0.8)
-    ranking = ThesisRanking.of([ScoredThesis(ThesisId("fake-a"), Version(2), 0.9, (old, new))])
+    ranking = ThesisRanking.from_theses(
+        [ScoredThesis(ThesisId("fake-a"), Version(2), 0.9, (old, new))]
+    )
     access = FakeAccess()
     access.set("fake-a", version=2)
-    shown = visible(ranking, access([ThesisId("fake-a")])).candidates
+    shown = hide_unpublished(ranking, access([ThesisId("fake-a")])).candidates
     assert [c.chunk_id for c in shown[0].chunks] == [2]
 
 
@@ -90,7 +94,7 @@ def _ranking_and_access(draw: st.DrawFn) -> tuple[ThesisRanking, dict[ThesisId, 
         status = draw(st.sampled_from([None, *AccessStatus]))
         if status is not None:
             access[thesis_id] = ThesisAccess(Version(draw(st.integers(1, 2))), status)
-    return ThesisRanking.of(theses), access
+    return ThesisRanking.from_theses(theses), access
 
 
 @given(_ranking_and_access())
@@ -98,7 +102,7 @@ def test_guard_shows_only_what_dspace_publishes_now(
     case: tuple[ThesisRanking, dict[ThesisId, ThesisAccess]],
 ) -> None:
     ranking, access = case
-    shown = visible(ranking, access).candidates
+    shown = hide_unpublished(ranking, access).candidates
     kept = {thesis.thesis_id: thesis for thesis in shown}
     assert [t.thesis_id for t in shown] == [
         t.thesis_id for t in ranking.candidates if t.thesis_id in kept

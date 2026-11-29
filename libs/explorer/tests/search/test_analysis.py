@@ -33,10 +33,10 @@ def test_analyzer_embeds_the_query_with_each_encoder_of_the_setup() -> None:
     query = QueryAnalyzer({_ENCODER.key: encoder}).analyze("sluneční energie", Language.EN)
     assert query.ui_language is Language.EN
     assert query.language is Language.CS
-    assert query.embedding(_ENCODER).shape == (encoder.dimension,)
+    assert query.find_embedding(_ENCODER).shape == (encoder.dimension,)
 
 
 def test_query_without_the_embedding_of_an_encoder_is_a_bug() -> None:
     query = QueryAnalyzer({}).analyze("sluneční energie", None)
     with pytest.raises(ValueError, match=r"no embedding of embed\.fake-hash\.v1"):
-        query.embedding(_ENCODER)
+        query.find_embedding(_ENCODER)

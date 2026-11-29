@@ -1,4 +1,8 @@
-"""The query safety check, which runs before every searcher and no setup can switch off."""
+"""The check of a query for safety, which `PlatformWrapper` runs before every searcher.
+
+No setup can switch it off. So far it checks only that the query is neither empty nor too
+long.
+"""
 
 from explorer.domain import InvalidRequest
 

@@ -1,4 +1,9 @@
-"""A query after analysis, which every searcher and step gets."""
+"""The query after its analysis, which every searcher and step reads.
+
+`QueryAnalyzer` makes a `Query` from the text that a user typed, and `PipelineSearcher`
+passes it to each step of the setup. A query holds one vector for each encoder that the
+setup needs.
+"""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -9,7 +14,7 @@ from explorer.models.embedding import EncoderSpec, Vector
 
 @dataclass(frozen=True, slots=True)
 class Query:
-    """The text of a query with its language and its embeddings."""
+    """The text of a query with its language and its vectors."""
 
     text: str
     ui_language: Language | None
@@ -17,13 +22,13 @@ class Query:
     language: Language | None
     # The share of the words of the query that the dictionary of its language knows, 0 without one.
     confidence: float
-    # By the key of the encoder, only for the encoders of the indexes of the setup.
+    # By `EncoderSpec.key`, one vector for each encoder whose index the setup searches.
     embeddings: Mapping[str, Vector]
 
-    def embedding(self, encoder: EncoderSpec) -> Vector:
-        """Return the vector of the query from an encoder that the setup uses."""
+    def find_embedding(self, encoder: EncoderSpec) -> Vector:
+        """Return the vector of the query from an encoder whose index the setup searches."""
         try:
             return self.embeddings[encoder.key]
         except KeyError:
-            # The setup loader collects the encoders of every index, so this is a bug.
+            # `load_setup` collects the encoder of every index, so a missing one is a bug.
             raise ValueError(f"the query has no embedding of {encoder.name}") from None

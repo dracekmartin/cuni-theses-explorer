@@ -1,4 +1,10 @@
-"""The setup loader: a setup file becomes a searcher with its encoders and its fingerprint."""
+"""`load_setup`, which turns a setup file into a searcher with its encoders and fingerprint.
+
+The API and the evaluation will load their setups with it, and `PlatformWrapper` runs the
+searcher that it returns. A fingerprint is a short hash of the settings of the searcher and
+of the builds of its indexes, so every result names what it came from. A renamed setup keeps
+its fingerprint.
+"""
 
 import hashlib
 import json
@@ -17,11 +23,11 @@ from explorer.search.searcher import Searcher
 
 @dataclass(frozen=True, slots=True)
 class LoadedSetup:
-    """A searcher built from a setup file, ready to answer queries."""
+    """A searcher built from a setup file, with the encoders that embed its queries."""
 
     name: str
     searcher: Searcher
-    # By the key of the encoder, the encoders that embed the query for the searcher.
+    # By `EncoderSpec.key`, the encoders whose vectors of the query the searcher reads.
     encoders: Mapping[str, EmbeddingProvider]
     fingerprint: str
 
@@ -44,10 +50,10 @@ def load_setup(
     except ConfigurationError as err:
         raise ConfigurationError(f"{path}: {err}") from err
     used = {name: index.build for name, index in searcher.indexes.items()}
-    return LoadedSetup(setup.name, searcher, built, fingerprint(searcher.settings, used))
+    return LoadedSetup(setup.name, searcher, built, compute_fingerprint(searcher.settings, used))
 
 
-def fingerprint(settings: Mapping[str, object], builds: Mapping[str, IndexBuild]) -> str:
+def compute_fingerprint(settings: Mapping[str, object], builds: Mapping[str, IndexBuild]) -> str:
     """Return a hash of the settings of a searcher and the builds of its indexes.
 
     The name of the setup stays out, because a setup renamed without other changes gives

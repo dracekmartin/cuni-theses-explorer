@@ -52,10 +52,10 @@ class FakeDenseIndex:
         """Return the fake encoder of the chunks."""
         return self._encoder
 
-    def nearest(self, vector: Vector, count: int) -> ChunkRanking:
+    def find_nearest(self, vector: Vector, count: int) -> ChunkRanking:
         """Return at most `count` chunks nearest to the vector, a tie broken by the id."""
         scores = self._vectors @ vector
-        return ChunkRanking.of(
+        return ChunkRanking.from_chunks(
             ScoredChunk(
                 ChunkId(chunk.chunk_id),
                 ThesisId(chunk.thesis_id),
@@ -64,7 +64,7 @@ class FakeDenseIndex:
                 float(score),
             )
             for chunk, score in zip(self._chunks, scores, strict=True)
-        ).top(count)
+        ).keep_best(count)
 
 
 SAMPLE_CHUNKS = (
@@ -103,7 +103,7 @@ class FakeCurrentBuilds:
         """Make another build of a spec the current one, as a finished index build does."""
         self._dense[name] = index
 
-    def dense(self, name: str) -> FakeDenseIndex:
+    def find_dense_index(self, name: str) -> FakeDenseIndex:
         """Return the dense index of a spec, or raise ConfigurationError when there is none."""
         self.asked.add(name)
         found = self._dense.get(name, self._every_name)

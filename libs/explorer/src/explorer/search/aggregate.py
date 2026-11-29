@@ -1,4 +1,8 @@
-"""The aggregation `aggregate.best.v1`: each thesis by the best of its chunks."""
+"""The step `aggregate.best.v1`, which turns a ranking of chunks into a ranking of theses.
+
+A setup puts this step after a step that finds chunks, such as `source.dense.v1`. Each
+thesis gets the score of its best chunk.
+"""
 
 from collections.abc import Mapping, Sequence
 from typing import override
@@ -22,14 +26,14 @@ from explorer.search.steps import Step
 
 
 class BestChunkParams(ConfigModel):
-    """Parameters of the aggregation by the best chunk."""
+    """The keys that a setup file gives this step: `input`, the name of the step it reads."""
 
-    # The step whose chunks it aggregates.
+    # Such as `chunks`, the name that `bge-m3-dense.toml` gives its step `source.dense.v1`.
     input: str = Field(min_length=1)
 
 
-class BestChunk(Step):
-    """Ranks each thesis by the score of its best chunk, as experiment 05 did."""
+class BestChunkAggregation(Step):
+    """Ranks each thesis by the score of its best chunk."""
 
     def __init__(self, params: BestChunkParams) -> None:
         self._params = params
@@ -47,8 +51,8 @@ class BestChunk(Step):
         return frozenset()
 
     @override
-    def unit(self, inputs: Sequence[Unit]) -> Unit:
-        """Return theses, or raise ConfigurationError when its input does not rank chunks."""
+    def find_output_unit(self, inputs: Sequence[Unit]) -> Unit:
+        """Return theses, or raise `ConfigurationError` when its input does not rank chunks."""
         if list(inputs) != [Unit.CHUNKS]:
             raise ConfigurationError(f"aggregate.best.v1 needs chunks from {self._params.input}")
         return Unit.THESES
@@ -61,16 +65,16 @@ class BestChunk(Step):
         (ranking,) = inputs
         if not isinstance(ranking, ChunkRanking):
             raise TypeError("aggregate.best.v1 got theses, the setup loader checks the units")
-        return best_chunk(ranking)
+        return rank_by_best_chunk(ranking)
 
 
-def best_chunk(ranking: ChunkRanking) -> ThesisRanking:
+def rank_by_best_chunk(ranking: ChunkRanking) -> ThesisRanking:
     """Return each thesis of the chunks with the score of its best chunk and all its chunks."""
     found: dict[ThesisId, list[ScoredChunk]] = {}
     # The chunks come from the best, so the first chunk of a thesis is its best.
     for chunk in ranking.candidates:
         found.setdefault(chunk.thesis_id, []).append(chunk)
-    return ThesisRanking.of(
+    return ThesisRanking.from_theses(
         ScoredThesis(thesis_id, chunks[0].version, chunks[0].score, tuple(chunks))
         for thesis_id, chunks in found.items()
     )
@@ -78,6 +82,6 @@ def best_chunk(ranking: ChunkRanking) -> ThesisRanking:
 
 FACTORY = Factory(
     params_model=BestChunkParams,
-    build=BestChunk,
+    build=BestChunkAggregation,
     contract_params=BestChunkParams(input="chunks"),
 )
