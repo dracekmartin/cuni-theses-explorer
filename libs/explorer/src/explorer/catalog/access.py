@@ -5,10 +5,18 @@ from collections.abc import Collection
 from psycopg import Connection
 from psycopg.rows import TupleRow
 
-from explorer.catalog.fields import find_body_file
 from explorer.db.connection import passing_failures
-from explorer.domain import AccessStatus, ThesisAccess, ThesisId, ThesisRecord, Version
+from explorer.domain import (
+    AccessStatus,
+    ThesisAccess,
+    ThesisId,
+    ThesisRecord,
+    Version,
+    find_body_file,
+)
 
+# Fields that change with access. A change in them makes no new version.
+ACCESS_FIELDS = frozenset({"uk.file-availability", "uk.embargo.reason", "dc.date.embargoEndDate"})
 _OPEN = "open access"
 # `uk.file-availability`: V means public, P public with some annexes locked, VUK for
 # members of the university only, N not at all.
@@ -29,6 +37,17 @@ def access_status(record: ThesisRecord) -> AccessStatus:
     if access not in (None, _OPEN):
         return AccessStatus.TEXT_LOCKED
     return AccessStatus.PUBLIC
+
+
+def read_access_fields(record: ThesisRecord) -> dict[str, object]:
+    """Return the fields of a record that decide its access, for the catalog to keep."""
+    return {
+        "drm": record.access,
+        "file_availability": record.first("uk.file-availability"),
+        "embargo_reason": record.first("uk.embargo.reason"),
+        "embargo_end": record.first("dc.date.embargoEndDate"),
+        "files": {str(file.sequence): file.access for file in record.files if file.access},
+    }
 
 
 def current_access(

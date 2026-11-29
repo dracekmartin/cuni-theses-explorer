@@ -3,8 +3,7 @@ import hashlib
 import pytest
 
 from explorer.catalog.access import access_status
-from explorer.catalog.fields import find_body_file
-from explorer.domain import AccessStatus
+from explorer.domain import AccessStatus, find_body_file
 from explorer.harvest.dspace import DspaceClient, DspaceConfig
 
 pytestmark = pytest.mark.network

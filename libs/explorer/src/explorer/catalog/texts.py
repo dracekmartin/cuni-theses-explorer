@@ -5,9 +5,8 @@ from collections.abc import Collection
 from psycopg import Connection
 from psycopg.rows import TupleRow
 
-from explorer.catalog.fields import find_body_file
 from explorer.db.connection import passing_failures
-from explorer.domain import AccessStatus, BodyText, ThesisFile, ThesisId, Version
+from explorer.domain import AccessStatus, BodyText, ThesisFile, ThesisId, Version, find_body_file
 
 
 def list_body_texts(

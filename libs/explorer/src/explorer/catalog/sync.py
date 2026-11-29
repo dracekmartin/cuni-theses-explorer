@@ -18,11 +18,11 @@ from psycopg import Connection
 from psycopg.rows import TupleRow
 from psycopg.types.json import Jsonb
 
-from explorer.catalog.access import access_status
-from explorer.catalog.fields import build_card, hash_content, read_access_fields
+from explorer.catalog.access import access_status, read_access_fields
 from explorer.catalog.runs import Run
+from explorer.catalog.versions import hash_content
 from explorer.db.connection import passing_failures
-from explorer.domain import AccessStatus, RecordPage, ThesisId, ThesisRecord
+from explorer.domain import AccessStatus, RecordPage, ThesisId, ThesisRecord, shorten_language
 
 _logger = logging.getLogger(__name__)
 _DELETED = "deleted"
@@ -276,6 +276,50 @@ def _insert_thesis(
         ),
     )
     _insert_version(connection, record, 1, run)
+
+
+@dataclass(frozen=True, slots=True)
+class Card:
+    """The fields that a result shows, besides the link to DSpace."""
+
+    title: str
+    title_language: str | None
+    authors: tuple[str, ...]
+    year: int | None
+    faculty: str | None
+    thesis_type: str | None
+    defence_status: str | None
+
+
+def build_card(record: ThesisRecord) -> Card:
+    """Return the fields of a result from the metadata of a record."""
+    title = next((item for item in record.metadata if item.field == "dc.title"), None)
+    issued = record.first("dc.date.issued") or ""
+    faculty = (
+        record.first("uk.faculty-name.cs")
+        or _find_in_language(record, "dc.description.faculty", "cs")
+        or record.first("dc.description.faculty")
+    )
+    return Card(
+        title=title.value if title else "",
+        title_language=shorten_language(title.language) if title else None,
+        authors=tuple(item.value for item in record.metadata if item.field == "dc.creator"),
+        year=int(issued[:4]) if issued[:4].isdigit() else None,
+        faculty=faculty,
+        thesis_type=record.first("dc.type"),
+        defence_status=record.first("uk.thesis.defenceStatus"),
+    )
+
+
+def _find_in_language(record: ThesisRecord, field: str, language: str) -> str | None:
+    return next(
+        (
+            item.value
+            for item in record.metadata
+            if item.field == field and shorten_language(item.language) == language
+        ),
+        None,
+    )
 
 
 def _insert_version(

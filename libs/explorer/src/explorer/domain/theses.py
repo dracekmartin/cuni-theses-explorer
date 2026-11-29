@@ -1,10 +1,13 @@
 """Thesis records as the harvester reads them from DSpace, and their access status."""
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 
 from explorer.domain.ids import ThesisId, Version
+
+BODY_DESCRIPTION = "Text práce"
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,6 +35,20 @@ class ThesisFile:
     md5: str | None
     # The access of the file itself, such as `open access`, when DSpace gives one.
     access: str | None
+
+
+def find_body_file(files: Iterable[ThesisFile]) -> ThesisFile | None:
+    """Return the text file that DSpace extracted from the body of the thesis, if there is one.
+
+    The body is the PDF described as "Text práce". Only a record without such a description
+    takes the PDF with the largest text, so that a review or an attachment never stands in.
+    """
+    files = tuple(files)
+    pdfs = [f for f in files if f.bundle == "ORIGINAL" and f.format == "application/pdf"]
+    texts = {f.name: f for f in files if f.bundle == "TEXT"}
+    described = [pdf for pdf in pdfs if pdf.description == BODY_DESCRIPTION]
+    paired = [texts[pdf.name + ".txt"] for pdf in described or pdfs if pdf.name + ".txt" in texts]
+    return max(paired, key=lambda text: text.size, default=None)
 
 
 @dataclass(frozen=True, slots=True)

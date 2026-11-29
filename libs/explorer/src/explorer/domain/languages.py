@@ -14,3 +14,10 @@ class Language(StrEnum):
     CS = "cs"
     SK = "sk"
     EN = "en"
+
+
+def shorten_language(code: str | None) -> str | None:
+    """Return the two letters of a language that DSpace writes as `cs_CZ`, `en-US` or `cs`."""
+    if not code:
+        return None
+    return code.replace("-", "_").split("_")[0].strip().lower() or None
