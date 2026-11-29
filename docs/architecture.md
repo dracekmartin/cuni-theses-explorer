@@ -376,6 +376,12 @@ The package `explorer.search` holds the search core. Its modules on the critical
 - `dense`: `source.dense.v1` returns the chunks nearest to the query in the current build of
   an index spec, 200 by default as in experiment 05.
 - `aggregate`: `aggregate.best.v1` ranks each thesis by its best chunk.
+- `pipeline`: the setup file and `PipelineSearcher`. A setup file in `config/setups/` has
+  a `name` equal to the name of the file, an `output` and the tables `[steps.<name>]`, as
+  in the example above. PipelineSearcher refuses an unknown key, steps written as an array
+  `[[steps]]`, an unknown type of a step, a step that reads a missing step or itself, a step
+  outside the tree of the output, a step that cannot read the unit of its inputs, and an
+  output that ranks chunks.
 - `builds`: temporary interfaces of the index builds that the search reads, implemented
   only by the fake index in `explorer.testing.fake_index`. The search will read the builds
   from PostgreSQL through `explorer.indexes`, next to the dense index builder.
@@ -383,6 +389,10 @@ The package `explorer.search` holds the search core. Its modules on the critical
   the Czech and the English dictionary know. The language with the larger share wins when it
   knows at least half of the words, otherwise the query has no language. The analyzer embeds
   the query once for each encoder of the setup.
+
+The registry has no kind for searchers yet. PipelineSearcher is the only searcher, and
+a setup file is its configuration. The kind comes with the first other searcher, such as
+the DSpace searcher, together with a key in the setup file that names the searcher.
 
 #### Interfaces at the points of replacement
 
