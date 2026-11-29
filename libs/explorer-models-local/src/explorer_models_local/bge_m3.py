@@ -4,6 +4,7 @@ The registry imports this module to check parameters, so the module imports torc
 a model loads.
 """
 
+import gc
 from collections.abc import Sequence
 from functools import cache
 from typing import TYPE_CHECKING
@@ -84,6 +85,8 @@ def load_model(device: Device) -> "SentenceTransformer":
         # Neither the cache of Hugging Face has the model nor the network answered.
         raise Unavailable(f"cannot load {MODEL} at {REVISION}: {err}") from err
     model.max_seq_length = MAX_TOKENS
+    # Each full collection scanned the 450,000 objects of the model, 0.2 s every time.
+    gc.freeze()
     return model
 
 

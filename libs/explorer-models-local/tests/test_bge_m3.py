@@ -1,4 +1,7 @@
+import gc
+import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import NoReturn
 
 import numpy as np
@@ -33,32 +36,54 @@ def test_reference_outputs_name_the_model_and_revision_of_the_adapter() -> None:
     assert [(o.kind, o.text) for o in stored.outputs] == list(REFERENCE_TEXTS)
 
 
+def _offline(*_args: object, **_kwargs: object) -> NoReturn:
+    raise OSError("we could not connect to the hub")
+
+
+def _fake_libraries(monkeypatch: pytest.MonkeyPatch, *, gpu: bool) -> None:
+    # Importing the real libraries takes 20 to 50 s, which the main job of CI would pay.
+    cuda = SimpleNamespace(is_available=lambda: gpu)
+    torch = SimpleNamespace(cuda=cuda, float16="float16", float32="float32")
+    monkeypatch.setitem(sys.modules, "torch", torch)
+    monkeypatch.setitem(
+        sys.modules, "sentence_transformers", SimpleNamespace(SentenceTransformer=_offline)
+    )
+
+
 def test_model_that_cannot_load_makes_the_adapter_unavailable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import sentence_transformers
-
-    def offline(*_args: object, **_kwargs: object) -> NoReturn:
-        raise OSError("we could not connect to the hub")
-
-    monkeypatch.setattr(sentence_transformers, "SentenceTransformer", offline)
+    _fake_libraries(monkeypatch, gpu=False)
     # The function without its cache, so a model that other tests loaded does not answer.
     with pytest.raises(Unavailable, match="cannot load BAAI/bge-m3 at 5617a9f"):
         bge_m3.load_model.__wrapped__("cpu")
 
 
 def test_cuda_without_a_gpu_is_a_configuration_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    import torch
-
-    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    _fake_libraries(monkeypatch, gpu=False)
     with pytest.raises(ConfigurationError, match="torch finds no GPU"):
         bge_m3.load_model.__wrapped__("cuda")
+
+
+def test_installation_without_torch_is_a_configuration_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # None in sys.modules makes the import fail, as when the extra is missing.
+    monkeypatch.setitem(sys.modules, "torch", None)
+    with pytest.raises(ConfigurationError, match="extra cpu or cu126"):
+        bge_m3.load_model.__wrapped__("cpu")
 
 
 @pytest.fixture(scope="module")
 def encoder() -> bge_m3.BgeM3Encoder:
     # The factory checks the reference outputs, so a model that computes otherwise fails here.
     return bge_m3.FACTORY.create_with_contract_params()
+
+
+@pytest.mark.model
+@pytest.mark.usefixtures("encoder")
+def test_garbage_collection_leaves_the_loaded_model_alone() -> None:
+    assert gc.get_freeze_count() > 0
 
 
 @pytest.mark.model
