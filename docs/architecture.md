@@ -370,6 +370,9 @@ The package `explorer.search` holds the search core. Its modules on the critical
   a tie by the id of the chunk or the thesis, and refuses a chunk or a thesis that comes
   twice. A chunk records its source, `body` or `metadata`. A thesis keeps the chunks
   behind it, the best first.
+- `builds`: temporary interfaces of the index builds that the search reads, implemented
+  only by the fake index in `explorer.testing.fake_index`. The search will read the builds
+  from PostgreSQL through `explorer.indexes`, next to the dense index builder.
 - `analysis`: the query analyzer. simplemma counts the share of the words of a query that
   the Czech and the English dictionary know. The language with the larger share wins when it
   knows at least half of the words, otherwise the query has no language. The analyzer embeds
