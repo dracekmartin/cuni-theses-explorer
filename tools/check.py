@@ -159,6 +159,8 @@ def full_run(fix: list[str]) -> list[Step | Check]:
         Check("actions pinned by commit SHA", unpinned_actions),
         Check("Dependabot updates the web UI", dependabot_covers_web),
         Step("word list equals the global list", [sys.executable, PROSE, "--words-match"]),
+        # The report adds new data to that of the previous run, which can name a module now gone.
+        Step("old coverage data (coverage erase)", ["coverage", "erase"]),
         # The CI job models runs the tests marked model and measures explorer_models_local.
         Step(
             "tests (pytest)",
