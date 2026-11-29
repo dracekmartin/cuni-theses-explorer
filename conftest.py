@@ -1,8 +1,13 @@
 """Rules for tests that need infrastructure (decisions 0020 and 0021)."""
 
-from collections.abc import Generator
+import os
+from collections.abc import Generator, Iterator
 
 import pytest
+
+from explorer.db.connection import DatabaseConfig
+from explorer.domain import Unavailable
+from explorer.testing import database as test_databases
 
 # A skipped test of these kinds would look like a pass while its check never ran.
 _NEVER_SKIP = ("db", "model")
@@ -46,3 +51,53 @@ def pytest_runtest_makereport(
         report.outcome = "failed"
         report.longrepr = f"a test that needs infrastructure must not skip: {report.longrepr}"
     return report
+
+
+@pytest.fixture(scope="session")
+def _database_template() -> Iterator[DatabaseConfig]:
+    # One template per run, with the names unique, so two runs at once do not collide.
+    try:
+        template = test_databases.create_template(test_databases.unique_name("template"))
+    except Unavailable:
+        pytest.fail(test_databases.START_HINT)
+    yield template
+    test_databases.drop_database(template.name)
+
+
+@pytest.fixture
+def database(request: pytest.FixtureRequest) -> Iterator[DatabaseConfig]:
+    """Return a database of its own for the test, with the schema of the programs."""
+    _require_db_marker(request)
+    # Requested only now, so a missing marker is reported before a missing test-db.
+    template: DatabaseConfig = request.getfixturevalue("_database_template")
+    copy = test_databases.create_database(
+        test_databases.unique_name("test"), template=template.name
+    )
+    yield copy
+    test_databases.drop_database(copy.name)
+
+
+@pytest.fixture
+def empty_database(request: pytest.FixtureRequest) -> Iterator[DatabaseConfig]:
+    """Return a database of its own for the test, without any schema of the programs."""
+    _require_db_marker(request)
+    try:
+        empty = test_databases.create_database(test_databases.unique_name("empty"))
+    except Unavailable:
+        pytest.fail(test_databases.START_HINT)
+    yield empty
+    test_databases.drop_database(empty.name)
+
+
+@pytest.fixture
+def clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Remove the variables EXPLORER_* of the developer, which a program would read."""
+    for name in list(os.environ):
+        if name.startswith("EXPLORER_"):
+            monkeypatch.delenv(name)
+
+
+def _require_db_marker(request: pytest.FixtureRequest) -> None:
+    # Without the marker the test would run in a job that has no database.
+    if request.node.get_closest_marker("db") is None:
+        pytest.fail("a test that uses the database must be marked db")

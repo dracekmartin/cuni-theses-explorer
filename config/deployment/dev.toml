@@ -1,0 +1,11 @@
+# The notebook: the database of `docker compose up --wait db`, with its password in the
+# environment variable EXPLORER_DATABASE_PASSWORD.
+
+[database]
+host = "127.0.0.1"
+port = 5432
+name = "explorer"
+user = "explorer"
+
+[logging]
+level = "INFO"

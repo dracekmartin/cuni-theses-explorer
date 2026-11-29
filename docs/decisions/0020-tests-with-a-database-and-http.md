@@ -94,8 +94,10 @@ Live tests:
   SIGTERM run in the main job of CI, which runs on Linux.
 - The image tag fixes pgvector and the major version of PostgreSQL. A minor release of
   PostgreSQL can arrive under the same tag.
-- How the schema of the database is created and changed is not decided yet. The tests
-  depend on it only through the code that creates the schema.
+- Since 2026-11-17 the numbered SQL files of `explorer.db` create and change the fixed
+  schemas (architecture, section 3). The template of a run applies them with the same
+  function as `explorer-batch db migrate`. A test of the migrations themselves takes an
+  empty database of its own, without the template.
 - A change of the format in DSpace or e-INFRA shows up only when a person runs the live
   tests.
 

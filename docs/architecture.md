@@ -114,6 +114,11 @@ Each schema of the database has one writer:
 | `artifacts` | batch tools (map builds) | thesis vectors, neighbor graph with the chunk pairs of its edges, versions of the topic map with clusters and labels |
 | `cache` | API | search results for a few minutes, overviews, explanations |
 
+The fixed schemas, such as `catalog`, come from numbered SQL files in `explorer.db`, which
+`explorer-batch db migrate` applies in order, each in a transaction of its own. An applied
+file never changes, a change of a fixed schema is a new file. The schemas
+`chunks_<chunking>` and `index_<build>` are made by their writer when it builds them.
+
 The topic map lives only in `artifacts`. The API sends the map of one version to the
 browser as one response. A map version never changes, so browsers may cache the response
 for a long time.
@@ -791,8 +796,10 @@ notebook and the nodes of the cluster, and each measurement names its hardware.
 The deployment configuration names what a deployment serves: the default setup or the
 fallback setup without the reranker, the map version the web UI shows, whether the
 overview runs, and where the models run (in process, our own model server, TEI or vLLM)
-with the revisions their adapters serve. The programs read it when they start, so
-a change takes effect with their restart. The LLM comes with the configuration of the
+with the revisions their adapters serve. It also names the database without its password
+and the level of logs. The programs read it when they start, so a change takes effect with
+their restart. The files lie in `config/deployment/`, one for each deployment, and the
+password comes from the environment variable `EXPLORER_DATABASE_PASSWORD`. The LLM comes with the configuration of the
 overview, of explanations and of the map build (chapter 8).
 
 ### 6.3 Hardware for the whole university

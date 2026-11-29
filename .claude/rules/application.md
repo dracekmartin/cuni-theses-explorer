@@ -38,7 +38,14 @@ Claude Code loads this file when it works on a file there (decision 0026).
 - **Commands:** one typer command per program. Exit codes 0, 1, 2, 75 (run again later)
   and 78 (configuration). A batch command saves and records each unit of work whole, and
   after SIGTERM or Ctrl+C it finishes the units in progress and exits with 75 (decision
-  0016).
+  0016). Every typer app sets `pretty_exceptions_enable=False`: a pretty traceback prints
+  local variables, secrets included. A command loads the deployment itself, not the main
+  callback, so `--help` of a command works without a configuration.
+- **Database:** reach PostgreSQL through `explorer.db.connection`. Its connections run in
+  autocommit mode, so one unit of work is one `with connection.transaction()`. A change of
+  a fixed schema is a new numbered file in `explorer/db/sql/`, never an edit of an applied
+  one. A test takes the fixture `database` (with the schema) or `empty_database` and is
+  marked `db`.
 - **Logging:** code in `libs/` writes to `logging.getLogger(__name__)`, and only
   a program in `apps/` configures logging. A log names a thesis by its id and version,
   never by its text, title, abstract or the names of its people. No IP addresses or

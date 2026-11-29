@@ -3,7 +3,13 @@ name = "explorer-batch"
 version = "0.1.0"
 description = "Batch commands for cron and SLURM jobs: sync with DSpace, indexing, map building."
 requires-python = "==3.13.*"
-dependencies = ["explorer"]
+dependencies = [
+    "explorer",
+    "typer>=0.29",
+]
+
+[project.scripts]
+explorer-batch = "explorer_batch.cli:main"
 
 [project.optional-dependencies]
 local-models = ["explorer-models-local"]

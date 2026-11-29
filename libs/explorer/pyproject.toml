@@ -5,6 +5,8 @@ description = "Domain model, catalog and harvest, texts, indexes, the search cor
 requires-python = "==3.13.*"
 dependencies = [
     "numpy>=2.5.3",
+    "psycopg-pool>=3.3.3",
+    "psycopg[binary]>=3.3.9",
     "pydantic>=2.14.2",
 ]
 

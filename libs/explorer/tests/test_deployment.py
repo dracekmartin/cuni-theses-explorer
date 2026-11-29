@@ -1,0 +1,64 @@
+from pathlib import Path
+
+import pytest
+
+from explorer.deployment import load_deployment, read_secrets
+from explorer.domain import ConfigurationError
+
+_MARKER = "zz-marker-value-zz"
+_CONFIG = '[database]\nhost = "db"\nname = "explorer"\nuser = "explorer"\n'
+
+
+def _config_file(tmp_path: Path) -> Path:
+    path = tmp_path / "deployment.toml"
+    path.write_text(_CONFIG, encoding="utf-8")
+    return path
+
+
+def test_password_comes_from_its_variable() -> None:
+    secrets = read_secrets({"EXPLORER_DATABASE_PASSWORD": _MARKER, "PATH": "x"})
+    assert secrets.database_password.get_secret_value() == _MARKER
+    assert _MARKER not in repr(secrets)
+
+
+def test_unknown_variable_with_the_prefix_is_named_without_its_value() -> None:
+    environment = {"EXPLORER_DATABASE_PASSWORD": "x", "EXPLORER_DATBASE_PASSWORD": _MARKER}
+    with pytest.raises(ConfigurationError, match="unknown environment variables") as caught:
+        read_secrets(environment)
+    assert "EXPLORER_DATBASE_PASSWORD" in str(caught.value)
+    assert _MARKER not in str(caught.value)
+
+
+def test_missing_password_is_named() -> None:
+    with pytest.raises(
+        ConfigurationError, match="missing environment variables: EXPLORER_DATABASE_PASSWORD"
+    ):
+        read_secrets({})
+
+
+def test_empty_password_is_a_configuration_error() -> None:
+    with pytest.raises(ConfigurationError, match="database_password"):
+        read_secrets({"EXPLORER_DATABASE_PASSWORD": ""})
+
+
+def test_option_takes_precedence_over_the_variable(tmp_path: Path) -> None:
+    environment = {
+        "EXPLORER_CONFIG": str(tmp_path / "missing.toml"),
+        "EXPLORER_DATABASE_PASSWORD": "x",
+    }
+    deployment = load_deployment(_config_file(tmp_path), environment)
+    assert deployment.config.database.host == "db"
+    assert deployment.config.logging.level == "INFO"
+
+
+def test_variable_names_the_configuration_without_the_option(tmp_path: Path) -> None:
+    environment = {
+        "EXPLORER_CONFIG": str(_config_file(tmp_path)),
+        "EXPLORER_DATABASE_PASSWORD": "x",
+    }
+    assert load_deployment(None, environment).config.database.name == "explorer"
+
+
+def test_no_configuration_is_a_configuration_error() -> None:
+    with pytest.raises(ConfigurationError, match="use --config or EXPLORER_CONFIG"):
+        load_deployment(None, {"EXPLORER_DATABASE_PASSWORD": "x"})

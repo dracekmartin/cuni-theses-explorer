@@ -186,7 +186,8 @@ containers = ["explorer"]
 exhaustive = true
 layers = [
     # Puts the parts of the core into the registry, so it may import all of them, fakes included.
-    "registrations",
+    # The deployment gathers the configuration of everything a program serves.
+    "registrations | deployment",
     # Helpers for tests may use the whole core (decision 0018).
     "testing",
     # Only the two layers above import the adapters, the rest of the core finds them by name.
@@ -196,7 +197,8 @@ layers = [
     "indexes",
     "catalog | harvest | texts | models",
     # Every interface defines its kind here, and every part has a model of parameters.
-    "registry",
+    # The database is a boundary that every layer above may use.
+    "registry | db",
     "config",
     "domain",
 ]
