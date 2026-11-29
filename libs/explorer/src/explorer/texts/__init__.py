@@ -1,1 +1,1 @@
-"""Thesis texts and their split into chunks."""
+"""Texts of theses, which `explorer-batch extract` downloads and `explorer-batch chunk` splits."""

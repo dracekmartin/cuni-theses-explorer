@@ -1,9 +1,16 @@
-"""The chunker, the only writer of the schema `chunks_<chunking>` of each chunking.
+"""Splits the stored texts into chunks for `explorer-batch chunk`.
 
-The schema holds exactly the chunks of the stored texts that the catalog lists. The chunker
-deletes the chunks of a version that is gone, of a text that is no longer public or of
-a thesis outside the scope, and splits a listed text without chunks. One version is one
-unit of work: the chunker writes its chunks and its row in `versions` in one transaction.
+Each chunking, the settings in a file of `config/chunkings/`, has its own PostgreSQL schema
+`chunks_<name>` with the tables `settings`, `versions` and `chunks`. Only this module writes
+it. The index builds, which turn the chunks into vectors for search, read the chunks from
+there.
+
+The catalog, the copy of the DSpace records in PostgreSQL, lists the texts that search
+needs, one for the current version of each public thesis. The catalog numbers the versions
+of a thesis and adds one whenever the DSpace record changes. `chunk_texts` makes the schema
+hold the chunks of exactly those texts: it deletes the chunks of a version that the catalog
+no longer lists and splits a listed text that has no chunks yet. The chunks of one version
+are written in one transaction, so a stopped run leaves no version split in half.
 """
 
 import logging
@@ -23,8 +30,8 @@ _logger = logging.getLogger(__name__)
 _BODY = "body"
 
 
-def schema(chunking: ChunkingConfig) -> str:
-    """Return the name of the schema of a chunking."""
+def schema_name(chunking: ChunkingConfig) -> str:
+    """Return the name of the PostgreSQL schema of a chunking, such as `chunks_sentences_1000`."""
     return f"chunks_{chunking.name}"
 
 
@@ -36,15 +43,17 @@ def chunk_texts(
     stopping: Callable[[], bool],
     counts: Counter[str],
 ) -> bool:
-    """Bring the chunks of a chunking in step with the stored texts. Return False when stopped.
+    """Make the chunks of `chunking` match the listed texts and return False if stopped early.
 
-    Only the chunks of versions that the catalog does not list leave. A listed text that
-    the storage lacks keeps its chunks, or gets none yet, so a missing file never costs the
-    index builds their entries. A chunking whose settings changed since its schema was
-    made raises ConfigurationError, because its old chunks would mix with new ones.
+    `texts` is the list from `explorer.catalog.texts.body_texts`. An empty list deletes
+    nothing, because it means a catalog before its first synchronization. Only the chunks of
+    versions that the list does not name are deleted. A listed text that the storage lacks
+    keeps its chunks or gets none yet, so the index builds keep the vectors of a thesis
+    whose file is missing. A chunking whose settings changed since its schema was made
+    raises `ConfigurationError`, because its old chunks would mix with new ones.
     """
     with passing_failures(connection, "the chunker lost the database"):
-        _prepare(connection, chunking)
+        _create_or_check_schema(connection, chunking)
         # An empty list means a catalog before its first synchronization.
         if not texts:
             _logger.warning("the catalog lists no text, no chunk is deleted")
@@ -52,14 +61,14 @@ def chunk_texts(
         listed = {(text.thesis_id, text.version): text for text in texts}
         rows = connection.execute(
             sql.SQL("SELECT thesis_id, version FROM {}.versions").format(
-                sql.Identifier(schema(chunking))
+                sql.Identifier(schema_name(chunking))
             )
         ).fetchall()
         chunked = {(ThesisId(thesis_id), Version(version)) for thesis_id, version in rows}
         for thesis_id, version in sorted(chunked - listed.keys()):
             if stopping():
                 return False
-            _delete(connection, chunking, thesis_id, version)
+            _delete_version(connection, chunking, thesis_id, version)
             counts["versions_deleted"] += 1
         for key in sorted(listed.keys() - chunked):
             if stopping():
@@ -68,13 +77,13 @@ def chunk_texts(
             content = storage.read(*key)
             if content is None:
                 continue
-            counts["chunks"] += _chunk(connection, chunking, listed[key], content)
+            counts["chunks"] += _chunk_version(connection, chunking, listed[key], content)
             counts["versions_chunked"] += 1
     return True
 
 
-def _prepare(connection: Connection[TupleRow], chunking: ChunkingConfig) -> None:
-    name = sql.Identifier(schema(chunking))
+def _create_or_check_schema(connection: Connection[TupleRow], chunking: ChunkingConfig) -> None:
+    name = sql.Identifier(schema_name(chunking))
     settings = chunking.model_dump(mode="json")
     with connection.transaction():
         connection.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(name))
@@ -118,23 +127,23 @@ def _prepare(connection: Connection[TupleRow], chunking: ChunkingConfig) -> None
             )
 
 
-def _delete(
+def _delete_version(
     connection: Connection[TupleRow], chunking: ChunkingConfig, thesis_id: str, version: int
 ) -> None:
     connection.execute(
         sql.SQL("DELETE FROM {}.versions WHERE thesis_id = %s AND version = %s").format(
-            sql.Identifier(schema(chunking))
+            sql.Identifier(schema_name(chunking))
         ),
         (thesis_id, version),
     )
     _logger.debug("deleted the chunks of %s %d", thesis_id, version)
 
 
-def _chunk(
+def _chunk_version(
     connection: Connection[TupleRow], chunking: ChunkingConfig, text: BodyText, content: str
 ) -> int:
     pieces = split_text(content, chunking.max_chars)
-    name = sql.Identifier(schema(chunking))
+    name = sql.Identifier(schema_name(chunking))
     with connection.transaction():
         connection.execute(
             sql.SQL(

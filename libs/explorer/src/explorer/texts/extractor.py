@@ -1,9 +1,15 @@
-"""Text extraction: the text files of DSpace in the storage, as the catalog asks for them.
+"""Downloads the texts of theses into the file storage for `explorer-batch extract`.
 
-The storage holds exactly the texts that the catalog lists. Extraction deletes the text of
-a version that is gone, of a text that is no longer public or of a thesis outside the
-scope, and downloads a missing one. A stored file is the record that its unit of work is
-done.
+The catalog, the copy of the DSpace records that `explorer-batch sync` keeps in PostgreSQL,
+lists the texts that search needs: for each public thesis, the text file that DSpace made
+from the PDF of its current version. The catalog numbers the versions of a thesis and adds
+one whenever the DSpace record changes. A deployment, one installation with its own TOML
+file in `config/deployment/`, can limit the theses to a list of ids, its scope.
+
+`extract_texts` makes `TextStorage` hold exactly those texts. It deletes a text that the
+list no longer names, such as an old version or a text that DSpace no longer hands out to
+the public, and downloads a missing one. A stopped run keeps every file it finished, and
+the next run continues with the rest.
 """
 
 import hashlib
@@ -19,7 +25,7 @@ _logger = logging.getLogger(__name__)
 
 
 class FileSource(Protocol):
-    """Where the files come from, as the client in `explorer.harvest.dspace` does."""
+    """What `extract_texts` downloads the files from, `DspaceClient` outside the tests."""
 
     def download(self, url: str) -> bytes | None:
         """Return the content of a file, or None when DSpace does not hand it out."""
@@ -33,12 +39,15 @@ def extract_texts(
     stopping: Callable[[], bool],
     counts: Counter[str],
 ) -> bool:
-    """Bring the storage in step with the texts of the catalog. Return False when stopped early.
+    """Make the storage hold exactly the listed texts and return False if the run stopped early.
 
-    A file whose size or MD5 differs from the catalog is not stored, the next run tries it
-    again. `counts` grows with what the run did.
+    `texts` is the list from `explorer.catalog.texts.body_texts`. An empty list deletes
+    nothing, because it means a catalog before its first synchronization. A file whose size
+    or MD5 differs from the catalog is not stored, and the next run tries it again. `counts`
+    gets the number of texts deleted, extracted, not handed out and mismatched, and the
+    batch command saves them with the record of its run in the database.
     """
-    if removed := storage.remove_partial():
+    if removed := storage.remove_partial_files():
         _logger.info("deleted %d temporary files of a killed run", removed)
     # An empty list means a catalog before its first synchronization, not a university
     # without public texts.
@@ -46,7 +55,7 @@ def extract_texts(
         _logger.warning("the catalog lists no text, no stored text is deleted")
         return True
     wanted = {(text.thesis_id, text.version) for text in texts}
-    for thesis_id, version in sorted(storage.stored() - wanted):
+    for thesis_id, version in sorted(storage.stored_versions() - wanted):
         if stopping():
             return False
         storage.delete(thesis_id, version)
@@ -60,7 +69,7 @@ def extract_texts(
         if content is None:
             _logger.info("DSpace did not hand out the text of %s %d", text.thesis_id, text.version)
             counts["not_handed_out"] += 1
-        elif not _matches(content, text):
+        elif not _matches_catalog(content, text):
             _logger.warning(
                 "the text of %s %d differs from the catalog", text.thesis_id, text.version
             )
@@ -71,7 +80,7 @@ def extract_texts(
     return True
 
 
-def _matches(content: bytes, text: BodyText) -> bool:
+def _matches_catalog(content: bytes, text: BodyText) -> bool:
     if len(content) != text.size:
         return False
     return text.md5 is None or hashlib.md5(content, usedforsecurity=False).hexdigest() == text.md5

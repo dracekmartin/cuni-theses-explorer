@@ -74,7 +74,7 @@ def test_texts_that_the_catalog_no_longer_lists_are_deleted(tmp_path: Path) -> N
     storage.write(ThesisId("fake-0001"), Version(1), b"old version")
     storage.write(ThesisId("fake-0009"), Version(1), b"withdrawn thesis")
     _, counts = _extract(fake, storage, [_body(fake, fake.thesis("fake-0001"), version=2)])
-    assert storage.stored() == {(ThesisId("fake-0001"), Version(2))}
+    assert storage.stored_versions() == {(ThesisId("fake-0001"), Version(2))}
     assert counts["deleted"] == 2
 
 
@@ -91,16 +91,16 @@ def test_stop_while_deleting_leaves_the_rest_for_the_next_run(tmp_path: Path) ->
         return calls["stopping"] > 1
 
     assert not _extract(fake, storage, texts, stopping=after_one)[0]
-    assert len(storage.stored()) == 1
+    assert len(storage.stored_versions()) == 1
     assert _extract(fake, storage, texts)[0]
-    assert storage.stored() == {(ThesisId("fake-0001"), Version(1))}
+    assert storage.stored_versions() == {(ThesisId("fake-0001"), Version(1))}
 
 
 def test_empty_list_of_the_catalog_deletes_nothing(tmp_path: Path) -> None:
     storage = TextStorage(tmp_path)
     storage.write(ThesisId("fake-0001"), Version(1), b"text")
     assert _extract(FakeDspace(), storage, [])[0]
-    assert storage.stored() == {(ThesisId("fake-0001"), Version(1))}
+    assert storage.stored_versions() == {(ThesisId("fake-0001"), Version(1))}
 
 
 def test_locked_text_is_not_stored(tmp_path: Path) -> None:
@@ -109,7 +109,7 @@ def test_locked_text_is_not_stored(tmp_path: Path) -> None:
     fake.lock_text("fake-0001")
     storage = TextStorage(tmp_path)
     _, counts = _extract(fake, storage, [text])
-    assert storage.stored() == set()
+    assert storage.stored_versions() == set()
     assert counts["not_handed_out"] == 1
 
 
@@ -120,7 +120,7 @@ def test_text_that_differs_from_the_catalog_is_not_stored(tmp_path: Path, change
     text = replace(text, size=text.size + 1) if change == "size" else replace(text, md5="0" * 32)
     storage = TextStorage(tmp_path)
     _, counts = _extract(fake, storage, [text])
-    assert storage.stored() == set()
+    assert storage.stored_versions() == set()
     assert counts["mismatched"] == 1
 
 

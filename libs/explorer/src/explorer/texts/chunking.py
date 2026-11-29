@@ -1,8 +1,10 @@
-"""How a text is split into chunks, and the language of each chunk.
+"""How `explorer-batch chunk` splits a text into chunks and finds the language of each chunk.
 
-The split follows the setup bge-m3-semantic of experiment 05, so that a regression against
-its results compares the same chunks. A sentence ends with a full stop, an exclamation mark
-or a question mark followed by whitespace. Sentences join into chunks up to a limit, and
+A chunk is a passage of a thesis that search turns into a vector and ranks on its own. The
+split repeats the setup bge-m3-semantic of `experiments/05-search-v1` (a setup is one
+configured way to search), so a comparison with the results of that experiment uses the
+same chunks. A sentence ends with a full stop, an exclamation mark or a question mark
+followed by whitespace. Sentences join into chunks up to a limit of characters, and
 a sentence longer than the limit is cut at the limit.
 """
 
@@ -22,7 +24,11 @@ _UNKNOWN = "unk"
 
 
 class ChunkingConfig(ConfigModel):
-    """A file in `config/chunkings/`. Its name gives the schema `chunks_<name>`."""
+    """The settings of one chunking, from a file such as `config/chunkings/sentences_1000.toml`.
+
+    `explorer-batch chunk` keeps the chunks of a chunking in the PostgreSQL schema
+    `chunks_<name>`, so changed settings need a new name.
+    """
 
     name: str = Field(pattern=r"^[a-z][a-z0-9_]{0,40}$")
     max_chars: int = Field(ge=100, le=10_000)
@@ -30,7 +36,7 @@ class ChunkingConfig(ConfigModel):
 
 
 def load_chunking(path: Path) -> ChunkingConfig:
-    """Return the chunking of a file, whose name has to be the name of the chunking."""
+    """Return the chunking of a TOML file, which has to be named after the chunking."""
     chunking = load_toml(path, ChunkingConfig)
     if path.stem != chunking.name:
         raise ConfigurationError(f"{path}: name the file {chunking.name}.toml")
@@ -38,7 +44,7 @@ def load_chunking(path: Path) -> ChunkingConfig:
 
 
 def split_text(text: str, max_chars: int) -> list[str]:
-    """Return the chunks of a text, none longer than `max_chars`, none empty."""
+    """Return the chunks of a text, each at most `max_chars` long and none empty."""
     chunks: list[str] = []
     current = ""
     for part in _SENTENCE_END.split(text):
@@ -62,8 +68,9 @@ def split_text(text: str, max_chars: int) -> list[str]:
 def detect_language(text: str, languages: tuple[Language, ...]) -> Language | None:
     """Return the language of a chunk, or None when it is not clearly one of `languages`.
 
-    The best language has to cover at least half of the words, and more than any other
-    language and more than the words that no language knows.
+    The library `simplemma` counts the words of the chunk that it knows in each language.
+    The best language has to cover at least half of the words, more than any other language
+    and more than the words that no language knows.
     """
     scores = simplemma.langdetect(text, lang=tuple(language.value for language in languages))
     unknown = next((share for code, share in scores if code == _UNKNOWN), 0.0)
