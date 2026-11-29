@@ -1,8 +1,8 @@
-"""The visibility guard, which `PlatformWrapper` runs on every result before it returns it.
+"""The visibility guard, which removes from every result what DSpace does not publish now.
 
-An index can be older than the catalog, so a result can hold a thesis that DSpace has
-withdrawn, locked or corrected since the build of the index. The guard drops what DSpace
-does not publish now.
+An index build can be older than the catalog, so a result can hold a thesis that DSpace has
+withdrawn, locked or corrected since the build. The guard compares every result with the
+current access status in the catalog, and no setup can turn it off.
 """
 
 from collections.abc import Callable, Collection, Mapping
@@ -12,18 +12,24 @@ from explorer.domain import AccessStatus, ThesisAccess, ThesisId
 from explorer.search.candidates import ScoredChunk, ScoredThesis, ThesisRanking
 
 type AccessLookup = Callable[[Collection[ThesisId]], Mapping[ThesisId, ThesisAccess]]
-"""Returns the current version and access status of theses, without a thesis the catalog lacks."""
+"""Returns the current version and access status of each thesis id it gets.
+
+A thesis that the catalog does not know is missing from the result.
+"""
 
 
 def hide_unpublished(
     ranking: ThesisRanking, access: Mapping[ThesisId, ThesisAccess]
 ) -> ThesisRanking:
-    """Return the theses and chunks of a ranking that DSpace publishes now, in their order.
+    """Return `ranking` without the theses and chunks that DSpace does not publish now.
 
-    The guard drops a thesis that the catalog does not know, has withdrawn or knows in another
-    version, the chunks of other versions and the body chunks of a locked text. A thesis that
-    the search found only through dropped chunks goes too. A thesis that keeps some of its
-    chunks keeps its score.
+    The guard drops a thesis that the catalog does not know, has withdrawn or knows in
+    another version, a chunk of another version and a body chunk of a locked text. A thesis
+    that came with chunks and lost all of them goes too, and a thesis that keeps some of
+    them keeps its score. A thesis that a step found without chunks stays when it passes the
+    checks of the thesis. For example, when DSpace locks the text of thesis `a`, `a` with
+    a body chunk and a metadata chunk keeps only the metadata chunk, and `a` with only body
+    chunks is dropped.
     """
     kept: list[ScoredThesis] = []
     for thesis in ranking.candidates:

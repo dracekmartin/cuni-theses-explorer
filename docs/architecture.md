@@ -382,10 +382,11 @@ The package `explorer.search` holds the search core. Its modules on the critical
   `[[steps]]`, an unknown type of a step, a step that reads a missing step or itself, a step
   outside the tree of the output, a step that cannot read the unit of its inputs, and an
   output that ranks chunks.
-- `setups`: the setup loader. It builds the searcher, which takes the build that serves each
-  of its index specs once, when it loads. A newer build reaches it when the setup loads
-  again, under a new fingerprint. The loader takes the encoder of each index from the index
-  and builds it through `EncoderCache`, so setups that share a model load it once. The
+- `setups`: the setup loader. It builds the searcher, which looks up the current build of
+  each of its index specs once, when the setup loads. A newer build reaches it when the
+  setup loads again, under a new fingerprint. The loader takes the encoder of each index
+  from the index and builds it through `EncoderCache`, so setups whose indexes name the same
+  encoder with the same parameters load it once. The
   fingerprint is the first 16 hexadecimal digits of SHA-256 over the settings with their
   defaults and the build and snapshot of each index spec. The name of the setup stays out,
   so a renamed setup keeps its fingerprint. The fake index has no manifest, so the loader

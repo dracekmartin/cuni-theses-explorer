@@ -1,9 +1,9 @@
-"""`PipelineSearcher`, which runs the steps that a setup file names.
+"""`PipelineSearcher`, which runs the steps of one setup file, and `SetupFile`, its content.
 
-A setup is one TOML file in `config/setups/`, such as `bge-m3-dense.toml`. It lists steps,
-each step names the steps whose rankings it reads, and `output` names the step whose
-ranking of theses is the result. `load_setup` reads the file into `SetupFile` and builds
-the searcher from it.
+A setup file in `config/setups/`, such as `bge-m3-dense.toml`, gives each step a table
+`[steps.<name>]` with its `type` and keys, and names the step of the result in `output`.
+A step names the steps whose rankings it reads, so the steps form a graph that ends in
+`output`. A search runs every step once, after the steps it reads.
 """
 
 import time
@@ -23,7 +23,7 @@ from explorer.search.steps import STEP, Step
 
 
 class StepTable(ConfigModel):
-    """One table `[steps.<name>]` of a setup file: the type of the step and its other keys."""
+    """Holds one table `[steps.<name>]` of a setup file: its name, `type` and other keys."""
 
     # The factory of the step type checks the other keys, so they stay as they are here.
     model_config = ConfigDict(extra="allow")
@@ -38,8 +38,9 @@ class StepTable(ConfigModel):
 
 
 class SetupFile(ConfigModel):
-    """The content of a setup file: its name, the step of the result and the steps."""
+    """The content of a setup file, such as `config/setups/bge-m3-dense.toml`."""
 
+    # Equal to the name of the file without `.toml`, which `load_setup` checks.
     name: str = Field(min_length=1)
     # The step whose ranking of theses is the result.
     output: str
@@ -73,9 +74,12 @@ class SetupFile(ConfigModel):
 
 
 class PipelineSearcher:
-    """Runs the steps of a setup, each after the steps it reads.
+    """The searcher of one setup file, with its steps created and its index builds looked up.
 
-    `load_setup` builds it, and `PlatformWrapper` calls `search` for every query.
+    Creating it raises `ConfigurationError` when a step type is not a registered step, the
+    keys of a step are wrong, a step reads itself or a missing step, a step does not lead to
+    `output`, a step cannot read the units of its inputs (such as theses where it needs
+    chunks), `output` ranks chunks, or an index spec is unknown or has no finished build.
     """
 
     def __init__(self, setup: SetupFile, registry: Registry, builds: CurrentBuilds) -> None:
@@ -90,13 +94,13 @@ class PipelineSearcher:
             self._settings[table.name] = {"type": table.type, **checked.model_dump(mode="json")}
         self._order = _order_steps(self._steps, self._output)
         _check_units(self._steps, self._order, self._output)
-        # Each name once, so every search reads the builds that served the specs at this moment.
+        # Looked up once here, so every search reads the same builds until the setup loads again.
         names = sorted({index for step in self._steps.values() for index in step.indexes})
         self._indexes = {name: builds.find_dense_index(name) for name in names}
 
     @property
     def indexes(self) -> Mapping[str, DenseIndex]:
-        """Return the builds that its steps search, by the name of their index spec."""
+        """Return the `DenseIndex` of each index spec that its steps search, by spec name."""
         return self._indexes
 
     @property
@@ -148,7 +152,7 @@ def _order_steps(steps: Mapping[str, Step], output: str) -> tuple[str, ...]:
     visit(output, output)
     unused = sorted(set(steps) - set(order))
     if unused:
-        # A step that the output never reads would claim a setting that the search does not use.
+        # The keys of an unused step would enter the fingerprint, though it never changes a result.
         raise ConfigurationError(f"steps {unused} do not lead to the output {output!r}")
     return tuple(order)
 

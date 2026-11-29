@@ -1,1 +1,1 @@
-"""The search core: Searcher, steps, setup loader, platform wrapper, query analysis."""
+"""The search core: everything between the typed text of a query and the ranked theses."""

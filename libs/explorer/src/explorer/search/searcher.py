@@ -1,7 +1,8 @@
-"""The interface of a whole search, which `PlatformWrapper` runs for every query.
+"""The interface of a searcher, one whole search from an analyzed query to ranked theses.
 
-A searcher gets a query after its analysis and returns ranked theses with a trace of what
-each step returned. `PipelineSearcher` is the only searcher so far.
+`PipelineSearcher`, which runs the steps of a setup file, is the only searcher so far. A
+searcher neither checks the query nor hides theses that DSpace no longer publishes, because
+`PlatformWrapper` does both around every searcher.
 """
 
 from collections.abc import Mapping
@@ -24,30 +25,38 @@ class TraceEntry:
     # The name of a step in the setup, or a stage of the platform, such as `analysis`.
     stage: str
     seconds: float
+    # None for a stage that returns no ranking, such as `analysis`.
     ranking: Ranking | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class SearchResult:
-    """The ranked theses of a search and the trace of how it got them."""
+    """The theses that a search found, best first, with the trace of its stages."""
 
     theses: ThesisRanking
     trace: tuple[TraceEntry, ...]
 
 
 class Searcher(Protocol):
-    """Finds theses for a query after its analysis."""
+    """Finds ranked theses for an analyzed query."""
 
     @property
     def indexes(self) -> Mapping[str, DenseIndex]:
-        """Return the builds it searches, by the name of their index spec."""
+        """Return the `DenseIndex` of each index spec it searches, by spec name."""
         ...
 
     @property
     def settings(self) -> Mapping[str, object]:
-        """Return its configuration with defaults as plain JSON, which the fingerprint hashes."""
+        """Return its configuration with all defaults, as data that `json.dumps` accepts.
+
+        The fingerprint of the setup hashes these settings.
+        """
         ...
 
     def search(self, query: Query, limit: int) -> SearchResult:
-        """Return at most `limit` theses, the best first."""
+        """Return at most `limit` theses, the best first, with the trace of its stages.
+
+        Raises:
+            ValueError: `limit` is less than 1.
+        """
         ...

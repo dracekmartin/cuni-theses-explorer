@@ -1,7 +1,7 @@
-"""`QueryAnalyzer`, which `PlatformWrapper` runs once for every query before the searcher.
+"""The query analyzer: the language of a query and one vector from each encoder of a setup.
 
-It finds the language of the query and embeds the query with each encoder that the setup
-needs.
+The analysis runs once per query, before the searcher, so the steps of a setup share its
+vectors.
 """
 
 from collections.abc import Mapping
@@ -17,7 +17,7 @@ _KNOWN_WORDS = 0.5
 
 
 class QueryAnalyzer:
-    """Turns the text of a query into the `Query` that the searcher of one setup reads."""
+    """Turns the typed text into a `Query` for the searcher of one setup."""
 
     def __init__(self, encoders: Mapping[str, EmbeddingProvider]) -> None:
         self._encoders = dict(encoders)
@@ -32,12 +32,15 @@ class QueryAnalyzer:
 
 
 def query_language(text: str) -> tuple[Language | None, float]:
-    """Return Czech or English with the share of the words its dictionary knows, or no language.
+    """Return Czech or English with the share of words in `text` that its dictionary knows.
 
-    Slovak is not a choice, so a Slovak query gets Czech, English or no language.
+    simplemma counts the share of words in the query that the Czech and the English
+    dictionary know. The language with the larger share wins when it knows at least half of
+    the words. Otherwise, and when both shares are equal, the result is `(None, 0.0)`. Slovak
+    is not a choice, so a Slovak query gets Czech, English or no language.
     """
     shares = dict(simplemma.langdetect(text, lang=("cs", "en")))
-    # A text without words, such as a formula, gets only the share of unknown words.
+    # For a text without words, such as a formula, simplemma returns only the unknown share.
     czech, english = shares.get("cs", 0.0), shares.get("en", 0.0)
     best = max(czech, english)
     if best < _KNOWN_WORDS or czech == english:

@@ -1,7 +1,8 @@
-"""`PlatformWrapper`, which the API and the evaluation will call for every query.
+"""`PlatformWrapper`, the one way in which the API and the evaluation search with a setup.
 
-It runs around the searcher of one setup: it checks and analyzes the query, runs the
-searcher and drops from the result what DSpace does not publish now.
+Before the searcher it runs the query safety check and the query analyzer, after it the
+visibility guard. The API and the evaluation will both search through it, so the
+evaluation measures the same code that users search with.
 """
 
 import time
@@ -18,7 +19,7 @@ MAX_LIMIT = 100
 
 
 class PlatformWrapper:
-    """Checks and analyzes a query, runs the searcher and hides what DSpace does not publish."""
+    """Searches with one loaded setup and returns only theses that DSpace publishes now."""
 
     def __init__(
         self,
@@ -39,7 +40,12 @@ class PlatformWrapper:
     def search(self, text: str, ui_language: Language | None, limit: int) -> SearchResult:
         """Return at most `limit` theses that DSpace publishes now, with the trace of the search.
 
-        Raises InvalidRequest for a query or a limit that the checks refuse.
+        The trace starts with the analysis, then has one entry for each step of the setup,
+        and ends with the visibility guard.
+
+        Raises:
+            InvalidRequest: The query safety check refuses `text`, or `limit` is not between
+                1 and `MAX_LIMIT`.
         """
         if not 1 <= limit <= MAX_LIMIT:
             raise InvalidRequest(f"the limit has to lie between 1 and {MAX_LIMIT}")

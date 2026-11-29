@@ -1,9 +1,8 @@
 """`load_setup`, which turns a setup file into a searcher with its encoders and fingerprint.
 
-The API and the evaluation will load their setups with it, and `PlatformWrapper` runs the
-searcher that it returns. A fingerprint is a short hash of the settings of the searcher and
-of the builds of its indexes, so every result names what it came from. A renamed setup keeps
-its fingerprint.
+The fingerprint records what a result came from: the settings of the searcher with their
+defaults, and the id and snapshot of each index build that it searches. A new build of an
+index spec therefore gives a new fingerprint, and a renamed setup keeps the old one.
 """
 
 import hashlib
@@ -27,7 +26,7 @@ class LoadedSetup:
 
     name: str
     searcher: Searcher
-    # By `EncoderSpec.key`, the encoders whose vectors of the query the searcher reads.
+    # The encoders that embed queries for the searcher, by `EncoderSpec.key`.
     encoders: Mapping[str, EmbeddingProvider]
     fingerprint: str
 
@@ -35,10 +34,17 @@ class LoadedSetup:
 def load_setup(
     path: Path, registry: Registry, builds: CurrentBuilds, encoders: EncoderCache
 ) -> LoadedSetup:
-    """Return the searcher of a setup file, checked against the registry and the index builds.
+    """Return the setup in the file `path` with its searcher, encoders and fingerprint.
 
-    The searcher reads the builds that served its index specs when it loaded. A newer build
-    reaches it, under a new fingerprint, when the setup loads again.
+    The searcher keeps the builds that were current when it loaded. A newer build reaches
+    it only when the setup loads again, under a new fingerprint. `encoders` creates each
+    encoder once, so setups whose indexes name the same encoder with the same parameters
+    share one instance.
+
+    Raises:
+        ConfigurationError: The file cannot be read or does not fit `SetupFile`, its `name`
+            differs from the name of the file, the searcher refuses it, or the encoder of an
+            index is unknown or has wrong parameters.
     """
     setup = load_toml(path, SetupFile)
     if setup.name != path.stem:
@@ -54,10 +60,11 @@ def load_setup(
 
 
 def compute_fingerprint(settings: Mapping[str, object], builds: Mapping[str, IndexBuild]) -> str:
-    """Return a hash of the settings of a searcher and the builds of its indexes.
+    """Return 16 hexadecimal digits of SHA-256 over `settings` and the id and snapshot of `builds`.
 
-    The name of the setup stays out, because a setup renamed without other changes gives
-    the same results.
+    The JSON under the hash has its keys sorted, so the order of the mappings does not
+    change the fingerprint. The name of the setup stays out, because a setup renamed without
+    other changes gives the same results.
     """
     content = {
         "settings": settings,
