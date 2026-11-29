@@ -1,4 +1,4 @@
-"""Splits the stored texts into chunks for `explorer-batch chunk`.
+"""`explorer-batch chunk` calls `chunk_texts`, which splits the stored texts into chunks.
 
 Each chunking, the settings in a file of `config/chunkings/`, has its own PostgreSQL schema
 `chunks_<name>` with the tables `settings`, `versions` and `chunks`. Only this module writes

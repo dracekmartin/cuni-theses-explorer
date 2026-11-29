@@ -1,4 +1,4 @@
-"""Downloads the texts of theses into the file storage for `explorer-batch extract`.
+"""`explorer-batch extract` calls `extract_texts`, which downloads the texts of theses.
 
 The catalog, the copy of the DSpace records that `explorer-batch sync` keeps in PostgreSQL,
 lists the texts that search needs: for each public thesis, the text file that DSpace made
