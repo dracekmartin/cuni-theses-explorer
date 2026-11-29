@@ -3,7 +3,7 @@ import hashlib
 import pytest
 
 from explorer.catalog.access import access_status
-from explorer.catalog.fields import body_file
+from explorer.catalog.fields import find_body_file
 from explorer.domain import AccessStatus
 from explorer.harvest.dspace import DspaceClient, DspaceConfig
 
@@ -44,7 +44,7 @@ def test_text_of_a_public_body_matches_its_size_and_md5() -> None:
             body
             for record in page.records
             if access_status(record) is AccessStatus.PUBLIC
-            and (body := body_file(record.files)) is not None
+            and (body := find_body_file(record.files)) is not None
         ]
         has_body = len(bodies) > 0
         content = client.download(bodies[0].url) if has_body else None

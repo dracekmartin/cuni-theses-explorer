@@ -41,7 +41,7 @@ def extract_texts(
 ) -> bool:
     """Make the storage hold exactly the listed texts and return False if the run stopped early.
 
-    `texts` is the list from `explorer.catalog.texts.body_texts`. An empty list deletes
+    `texts` is the list from `explorer.catalog.texts.list_body_texts`. An empty list deletes
     nothing, because it means a catalog before its first synchronization. A file whose size
     or MD5 differs from the catalog is not stored, and the next run tries it again. `counts`
     gets the number of texts deleted, extracted, not handed out and mismatched, and the

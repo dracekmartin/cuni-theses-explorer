@@ -25,18 +25,18 @@ class Card:
     defence_status: str | None
 
 
-def card(record: ThesisRecord) -> Card:
+def build_card(record: ThesisRecord) -> Card:
     """Return the fields of a result from the metadata of a record."""
     title = next((item for item in record.metadata if item.field == "dc.title"), None)
     issued = record.first("dc.date.issued") or ""
     faculty = (
         record.first("uk.faculty-name.cs")
-        or _in_language(record, "dc.description.faculty", "cs")
+        or _find_in_language(record, "dc.description.faculty", "cs")
         or record.first("dc.description.faculty")
     )
     return Card(
         title=title.value if title else "",
-        title_language=short_language(title.language) if title else None,
+        title_language=shorten_language(title.language) if title else None,
         authors=tuple(item.value for item in record.metadata if item.field == "dc.creator"),
         year=int(issued[:4]) if issued[:4].isdigit() else None,
         faculty=faculty,
@@ -45,18 +45,18 @@ def card(record: ThesisRecord) -> Card:
     )
 
 
-def content_hash(record: ThesisRecord) -> str:
+def hash_content(record: ThesisRecord) -> str:
     """Return a hash of the metadata and the files of a record, without the fields of access.
 
     The order of the values does not count, because DSpace may save them in another order.
     """
     metadata = [
-        _canonical([item.field, item.value, item.language])
+        _to_json([item.field, item.value, item.language])
         for item in record.metadata
         if item.field not in ACCESS_FIELDS
     ]
     files = [
-        _canonical(
+        _to_json(
             [
                 file.bundle,
                 file.sequence,
@@ -71,11 +71,11 @@ def content_hash(record: ThesisRecord) -> str:
         for file in record.files
     ]
     # Sorted as text, because None and a string cannot be compared.
-    canonical = _canonical([sorted(metadata), sorted(files)])
+    canonical = _to_json([sorted(metadata), sorted(files)])
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def access_fields(record: ThesisRecord) -> dict[str, object]:
+def read_access_fields(record: ThesisRecord) -> dict[str, object]:
     """Return the fields of a record that decide its access, for the catalog to keep."""
     return {
         "drm": record.access,
@@ -86,7 +86,7 @@ def access_fields(record: ThesisRecord) -> dict[str, object]:
     }
 
 
-def body_file(files: Iterable[ThesisFile]) -> ThesisFile | None:
+def find_body_file(files: Iterable[ThesisFile]) -> ThesisFile | None:
     """Return the text file that DSpace extracted from the body of the thesis, if there is one.
 
     The body is the PDF described as "Text práce". Only a record without such a description
@@ -100,23 +100,23 @@ def body_file(files: Iterable[ThesisFile]) -> ThesisFile | None:
     return max(paired, key=lambda text: text.size, default=None)
 
 
-def short_language(code: str | None) -> str | None:
+def shorten_language(code: str | None) -> str | None:
     """Return the two letters of a language that DSpace writes as `cs_CZ`, `en-US` or `cs`."""
     if not code:
         return None
     return code.replace("-", "_").split("_")[0].strip().lower() or None
 
 
-def _canonical(value: object) -> str:
+def _to_json(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
-def _in_language(record: ThesisRecord, field: str, language: str) -> str | None:
+def _find_in_language(record: ThesisRecord, field: str, language: str) -> str | None:
     return next(
         (
             item.value
             for item in record.metadata
-            if item.field == field and short_language(item.language) == language
+            if item.field == field and shorten_language(item.language) == language
         ),
         None,
     )

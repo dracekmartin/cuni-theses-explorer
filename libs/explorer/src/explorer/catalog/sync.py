@@ -19,7 +19,7 @@ from psycopg.rows import TupleRow
 from psycopg.types.json import Jsonb
 
 from explorer.catalog.access import access_status
-from explorer.catalog.fields import access_fields, card, content_hash
+from explorer.catalog.fields import build_card, hash_content, read_access_fields
 from explorer.catalog.runs import Run
 from explorer.db.connection import passing_failures
 from explorer.domain import AccessStatus, RecordPage, ThesisId, ThesisRecord
@@ -78,19 +78,19 @@ def synchronize(
     if full and since is not None:
         raise ValueError("a full harvest reads every record, it takes no since")
     with passing_failures(connection, "synchronization lost the database"):
-        harvest = _open_harvest(connection, source, run, full=full, since=since)
-        for position in _open_sets(connection, harvest):
+        harvest = _start_or_continue_harvest(connection, source, run, full=full, since=since)
+        for position in _find_unfinished_sets(connection, harvest):
             if not _read_set(connection, source, run, stopping, counts, harvest, position):
                 return False
         if harvest.full:
             _withdraw_unlisted(connection, harvest, counts)
             if not _check_pages(connection, source, stopping, counts, harvest, scope):
                 return False
-        _finish(connection, harvest, run)
+        _finish_harvest(connection, harvest, run)
     return True
 
 
-def _open_harvest(
+def _start_or_continue_harvest(
     connection: Connection[TupleRow],
     source: RecordSource,
     run: Run,
@@ -144,7 +144,7 @@ class _Position:
     size: int | None
 
 
-def _open_sets(connection: Connection[TupleRow], harvest: _Harvest) -> list[_Position]:
+def _find_unfinished_sets(connection: Connection[TupleRow], harvest: _Harvest) -> list[_Position]:
     rows = connection.execute(
         "SELECT set_spec, token, size FROM catalog.harvest_sets"
         " WHERE harvest_id = %s AND NOT finished ORDER BY set_spec",
@@ -231,7 +231,7 @@ def _save_record(
             (listed, record.thesis_id),
         )
         return
-    if content_hash(record) != stored_hash:
+    if hash_content(record) != stored_hash:
         version += 1
         _insert_version(connection, record, version, run)
         counts["new_versions"] += 1
@@ -251,7 +251,7 @@ def _save_record(
             record.datestamp,
             record.collection,
             access,
-            Jsonb(access_fields(record)),
+            Jsonb(read_access_fields(record)),
             listed,
             _PAGE_GONE,
             record.thesis_id,
@@ -271,7 +271,7 @@ def _insert_thesis(
             record.datestamp,
             record.collection,
             access_status(record),
-            Jsonb(access_fields(record)),
+            Jsonb(read_access_fields(record)),
             listed,
         ),
     )
@@ -281,7 +281,7 @@ def _insert_thesis(
 def _insert_version(
     connection: Connection[TupleRow], record: ThesisRecord, version: int, run: Run
 ) -> None:
-    fields = card(record)
+    fields = build_card(record)
     connection.execute(
         "INSERT INTO catalog.versions (thesis_id, version, content_hash, datestamp, run_id,"
         " title, title_language, authors, year, faculty, thesis_type, defence_status,"
@@ -290,7 +290,7 @@ def _insert_version(
         (
             record.thesis_id,
             version,
-            content_hash(record),
+            hash_content(record),
             record.datestamp,
             run.id,
             fields.title,
@@ -387,7 +387,7 @@ def _check_pages(
     return True
 
 
-def _finish(connection: Connection[TupleRow], harvest: _Harvest, run: Run) -> None:
+def _finish_harvest(connection: Connection[TupleRow], harvest: _Harvest, run: Run) -> None:
     with connection.transaction():
         connection.execute(
             "UPDATE catalog.harvests SET finished_run = %s WHERE id = %s", (run.id, harvest.id)

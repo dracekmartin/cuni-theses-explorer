@@ -45,7 +45,7 @@ def chunk_texts(
 ) -> bool:
     """Make the chunks of `chunking` match the listed texts and return False if stopped early.
 
-    `texts` is the list from `explorer.catalog.texts.body_texts`. An empty list deletes
+    `texts` is the list from `explorer.catalog.texts.list_body_texts`. An empty list deletes
     nothing, because it means a catalog before its first synchronization. Only the chunks of
     versions that the list does not name are deleted. A listed text that the storage lacks
     keeps its chunks or gets none yet, so the index builds keep the vectors of a thesis

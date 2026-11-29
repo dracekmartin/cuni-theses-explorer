@@ -5,12 +5,12 @@ from collections.abc import Collection
 from psycopg import Connection
 from psycopg.rows import TupleRow
 
-from explorer.catalog.fields import body_file
+from explorer.catalog.fields import find_body_file
 from explorer.db.connection import passing_failures
 from explorer.domain import AccessStatus, BodyText, ThesisFile, ThesisId, Version
 
 
-def body_texts(
+def list_body_texts(
     connection: Connection[TupleRow], scope: Collection[ThesisId] | None = None
 ) -> list[BodyText]:
     """Return the text files of the bodies of the current versions that DSpace publishes now.
@@ -33,7 +33,7 @@ def body_texts(
         found = rows.fetchall()
     texts: list[BodyText] = []
     for thesis_id, version, files in found:
-        body = body_file(_file(item) for item in files)
+        body = find_body_file(_to_thesis_file(item) for item in files)
         if body is not None:
             texts.append(
                 BodyText(ThesisId(thesis_id), Version(version), body.url, body.size, body.md5)
@@ -41,7 +41,7 @@ def body_texts(
     return texts
 
 
-def _file(item: dict[str, object]) -> ThesisFile:
+def _to_thesis_file(item: dict[str, object]) -> ThesisFile:
     # The catalog keeps the access of files apart, the body needs only the rest.
     return ThesisFile(
         bundle=str(item["bundle"]),

@@ -6,7 +6,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from explorer.catalog.access import access_status
-from explorer.catalog.fields import body_file, card, content_hash, short_language
+from explorer.catalog.fields import build_card, find_body_file, hash_content, shorten_language
 from explorer.domain import AccessStatus, MetadataValue, ThesisFile, ThesisId, ThesisRecord
 
 
@@ -54,7 +54,7 @@ def test_card_reads_the_fields_of_a_result() -> None:
         ("dc.type", "bakalářská práce", "cs_CZ"),
         ("uk.thesis.defenceStatus", "O", None),
     )
-    fields = card(record)
+    fields = build_card(record)
     assert fields.title == "Zkušební název"
     assert fields.title_language == "cs"
     assert fields.authors == ("Testová, Alena", "Zkušební, Karel")
@@ -69,11 +69,11 @@ def test_faculty_falls_back_to_the_czech_description() -> None:
         ("dc.description.faculty", "Faculty of Testing", "en_US"),
         ("dc.description.faculty", "Fakulta testování", "cs_CZ"),
     )
-    assert card(record).faculty == "Fakulta testování"
+    assert build_card(record).faculty == "Fakulta testování"
 
 
 def test_record_without_title_and_year_gives_empty_fields() -> None:
-    fields = card(_record(("dc.date.issued", "neznámý", None)))
+    fields = build_card(_record(("dc.date.issued", "neznámý", None)))
     assert fields.title == ""
     assert fields.title_language is None
     assert fields.year is None
@@ -89,15 +89,15 @@ def test_hash_ignores_the_fields_of_access() -> None:
         access="restricted access",
         files=(replace(_BODY, access="restricted access"), _BODY_TEXT),
     )
-    assert content_hash(public) == content_hash(locked)
+    assert hash_content(public) == hash_content(locked)
 
 
 def test_hash_changes_with_the_metadata_and_with_a_file() -> None:
     record = _record(("dc.title", "Zkušební název", "cs_CZ"))
     retitled = _record(("dc.title", "Opravený název", "cs_CZ"))
     with_erratum = replace(record, files=(*record.files, _file("ORIGINAL", "errata.pdf")))
-    assert content_hash(retitled) != content_hash(record)
-    assert content_hash(with_erratum) != content_hash(record)
+    assert hash_content(retitled) != hash_content(record)
+    assert hash_content(with_erratum) != hash_content(record)
 
 
 _VALUES = st.lists(
@@ -115,7 +115,7 @@ def test_hash_does_not_depend_on_the_order_of_the_values(
     values: list[tuple[str, str, str | None]], data: st.DataObject
 ) -> None:
     shuffled = data.draw(st.permutations(values))
-    assert content_hash(_record(*values)) == content_hash(_record(*shuffled))
+    assert hash_content(_record(*values)) == hash_content(_record(*shuffled))
 
 
 @pytest.mark.parametrize(
@@ -150,19 +150,19 @@ def test_access_status_follows_availability_and_the_access_of_the_body(
 def test_body_is_the_text_of_the_pdf_described_as_the_text_of_the_thesis() -> None:
     review = _file("ORIGINAL", "review.pdf", description="Posudek")
     review_text = _file("TEXT", "review.pdf.txt", size=10_000)
-    assert body_file([_BODY, _BODY_TEXT, review, review_text]) == _BODY_TEXT
+    assert find_body_file([_BODY, _BODY_TEXT, review, review_text]) == _BODY_TEXT
 
 
 def test_body_without_a_description_is_the_largest_text() -> None:
     small = _file("TEXT", "a.pdf.txt", size=10)
     large = _file("TEXT", "b.pdf.txt", size=1000)
     files = [_file("ORIGINAL", "a.pdf"), _file("ORIGINAL", "b.pdf"), small, large]
-    assert body_file(files) == large
+    assert find_body_file(files) == large
 
 
 def test_described_body_without_its_text_has_no_body() -> None:
     attachment = _file("ORIGINAL", "attachment.pdf")
-    assert body_file([_BODY, attachment, _file("TEXT", "attachment.pdf.txt")]) is None
+    assert find_body_file([_BODY, attachment, _file("TEXT", "attachment.pdf.txt")]) is None
 
 
 @pytest.mark.parametrize(
@@ -170,4 +170,4 @@ def test_described_body_without_its_text_has_no_body() -> None:
     [("cs_CZ", "cs"), ("en-US", "en"), ("sk", "sk"), ("", None), (None, None)],
 )
 def test_short_language_keeps_the_two_letters(code: str | None, expected: str | None) -> None:
-    assert short_language(code) == expected
+    assert shorten_language(code) == expected

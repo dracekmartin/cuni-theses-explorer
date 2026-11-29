@@ -6,7 +6,7 @@ import pytest
 
 from explorer.catalog.runs import Outcome, finish_run, start_run
 from explorer.catalog.sync import synchronize
-from explorer.catalog.texts import body_texts
+from explorer.catalog.texts import list_body_texts
 from explorer.db.connection import DatabaseConfig, connect
 from explorer.domain import ThesisId, Version
 from explorer.harvest.dspace import DspaceClient
@@ -28,7 +28,7 @@ def _sync(database: DatabaseConfig, fake: FakeDspace, *, full: bool = False) -> 
 
 def _ids(database: DatabaseConfig, scope: list[ThesisId] | None = None) -> list[str]:
     with connect(database, TEST_PASSWORD) as connection:
-        return [text.thesis_id for text in body_texts(connection, scope)]
+        return [text.thesis_id for text in list_body_texts(connection, scope)]
 
 
 def test_bodies_of_public_theses_with_a_text_file_are_listed(database: DatabaseConfig) -> None:
@@ -49,7 +49,7 @@ def test_body_names_the_text_file_of_the_current_version(database: DatabaseConfi
     fake.correct(replace(fake.thesis("fake-0001"), body="Opravený text."))
     _sync(database, fake)
     with connect(database, TEST_PASSWORD) as connection:
-        (text,) = body_texts(connection)
+        (text,) = list_body_texts(connection)
     assert text.version == Version(2)
     assert text.size == len(b"Opraven\xc3\xbd text.")
     assert text.url.endswith("/bitstream/fake-0001/2/fake-0001.pdf.txt")

@@ -12,7 +12,7 @@ import typer
 
 from explorer.catalog.scope import read_scope
 from explorer.catalog.sync import synchronize
-from explorer.catalog.texts import body_texts
+from explorer.catalog.texts import list_body_texts
 from explorer.db.connection import connect
 from explorer.db.migrations import migrate
 from explorer.deployment import Deployment, LoggingConfig, load_deployment, relative_path
@@ -113,7 +113,7 @@ def extract(ctx: typer.Context) -> None:
         batch_run(deployment, "extract") as run,
         DspaceClient(deployment.config.dspace, wait=run.stop.wait) as client,
     ):
-        texts = body_texts(run.connection, scope)
+        texts = list_body_texts(run.connection, scope)
         run.finished = extract_texts(client, storage, texts, run.stop.is_set, run.counts)
 
 
@@ -131,7 +131,7 @@ def chunk(ctx: typer.Context) -> None:
     if not chunkings:
         raise ConfigurationError("the deployment names no chunking in chunkings")
     with batch_run(deployment, "chunk") as run:
-        texts = body_texts(run.connection, scope)
+        texts = list_body_texts(run.connection, scope)
         run.finished = all(
             chunk_texts(run.connection, chunking, storage, texts, run.stop.is_set, run.counts)
             for chunking in chunkings

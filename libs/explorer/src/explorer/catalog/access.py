@@ -5,7 +5,7 @@ from collections.abc import Collection
 from psycopg import Connection
 from psycopg.rows import TupleRow
 
-from explorer.catalog.fields import body_file
+from explorer.catalog.fields import find_body_file
 from explorer.db.connection import passing_failures
 from explorer.domain import AccessStatus, ThesisAccess, ThesisId, ThesisRecord, Version
 
@@ -24,7 +24,7 @@ def access_status(record: ThesisRecord) -> AccessStatus:
     availability = record.first("uk.file-availability")
     if availability is not None and availability not in _PUBLIC_AVAILABILITY:
         return AccessStatus.TEXT_LOCKED
-    body = body_file(record.files)
+    body = find_body_file(record.files)
     access = (body.access if body else None) or record.access
     if access not in (None, _OPEN):
         return AccessStatus.TEXT_LOCKED
