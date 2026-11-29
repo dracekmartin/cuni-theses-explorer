@@ -18,7 +18,7 @@ from explorer.domain import (
     ThesisId,
     Version,
 )
-from explorer.harvest.oai import OaiClient
+from explorer.harvest.dspace import DspaceClient
 from explorer.testing.database import TEST_PASSWORD
 from explorer.testing.fake_dspace import (
     OLD_THESIS_COLLECTION,
@@ -47,7 +47,7 @@ def _sync(
     counts: Counter[str] = Counter()
     with (
         connect(database, TEST_PASSWORD) as connection,
-        OaiClient(fake.config(), fake.transport()) as client,
+        DspaceClient(fake.config(), fake.transport()) as client,
     ):
         run = start_run(connection, "sync")
         finished = synchronize(
@@ -361,7 +361,7 @@ def test_set_that_shrinks_during_a_stopped_harvest_is_read_again(
 class _PoisonedSecondPage:
     """Adds a record that PostgreSQL refuses to the second page, after the good ones."""
 
-    def __init__(self, client: OaiClient) -> None:
+    def __init__(self, client: DspaceClient) -> None:
         self._client = client
         self._pages = 0
         self.server_time = client.server_time
@@ -384,7 +384,7 @@ def test_page_that_fails_leaves_neither_its_records_nor_its_position(
     fake = _corpus()
     with (
         connect(database, TEST_PASSWORD) as connection,
-        OaiClient(fake.config(), fake.transport()) as client,
+        DspaceClient(fake.config(), fake.transport()) as client,
     ):
         run = start_run(connection, "sync")
         with pytest.raises(DataError):

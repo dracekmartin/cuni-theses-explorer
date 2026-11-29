@@ -5,7 +5,7 @@ import httpx2
 import pytest
 
 from explorer.domain import ConfigurationError, ThesisId, Unavailable
-from explorer.harvest.oai import DspaceConfig, OaiClient
+from explorer.harvest.dspace import DspaceClient, DspaceConfig
 from explorer.testing.fake_dspace import (
     OLD_THESIS_COLLECTION,
     START,
@@ -40,7 +40,7 @@ class _Recorder:
         return False
 
 
-def _client(recorder: _Recorder, **settings: object) -> OaiClient:
+def _client(recorder: _Recorder, **settings: object) -> DspaceClient:
     config: dict[str, object] = {
         "url": "https://dspace.fake.test",
         "requests_per_second": 100,
@@ -49,7 +49,7 @@ def _client(recorder: _Recorder, **settings: object) -> OaiClient:
         "max_wait_seconds": 30,
     }
     config.update(settings)
-    return OaiClient(
+    return DspaceClient(
         DspaceConfig.model_validate(config), httpx2.MockTransport(recorder.handle), recorder.wait
     )
 
@@ -155,7 +155,7 @@ def test_wrong_address_is_a_configuration_error() -> None:
 
 def test_stop_during_a_wait_ends_the_retries() -> None:
     recorder = _Recorder(httpx2.Response(503), _ok())
-    client = OaiClient(
+    client = DspaceClient(
         DspaceConfig(url="https://dspace.fake.test", requests_per_second=100),
         httpx2.MockTransport(recorder.handle),
         wait=lambda _seconds: True,
@@ -173,7 +173,7 @@ def test_requests_name_the_project() -> None:
 
 def test_thesis_sets_follow_the_pages_and_keep_the_thesis_collections() -> None:
     fake = FakeDspace(page_size=1)
-    with OaiClient(fake.config(), fake.transport()) as client:
+    with DspaceClient(fake.config(), fake.transport()) as client:
         assert client.thesis_sets() == (THESIS_COLLECTION, OLD_THESIS_COLLECTION)
     assert len(fake.requests) == 3
 
@@ -182,7 +182,7 @@ def test_one_collection_missing_from_dspace_is_a_configuration_error() -> None:
     fake = FakeDspace()
     names = ("Kvalifikační práce", "Přejmenovaná sbírka")
     with (
-        OaiClient(fake.config(thesis_collections=names), fake.transport()) as client,
+        DspaceClient(fake.config(thesis_collections=names), fake.transport()) as client,
         pytest.raises(ConfigurationError, match="no collection named Přejmenovaná sbírka"),
     ):
         client.thesis_sets()
@@ -190,7 +190,7 @@ def test_one_collection_missing_from_dspace_is_a_configuration_error() -> None:
 
 def test_records_of_a_set_follow_the_tokens() -> None:
     fake = FakeDspace([fake_thesis(number) for number in range(1, 4)], page_size=2)
-    with OaiClient(fake.config(), fake.transport()) as client:
+    with DspaceClient(fake.config(), fake.transport()) as client:
         first = client.records(THESIS_COLLECTION, None, None)
         second = client.records(THESIS_COLLECTION, None, first.token)
     assert [record.thesis_id for record in first.records] == ["fake-0001", "fake-0002"]
@@ -202,7 +202,7 @@ def test_records_of_a_set_follow_the_tokens() -> None:
 def test_records_ask_for_changes_since_a_time_without_an_upper_bound() -> None:
     fake = FakeDspace([fake_thesis(1)])
     since = START - timedelta(days=40)
-    with OaiClient(fake.config(), fake.transport()) as client:
+    with DspaceClient(fake.config(), fake.transport()) as client:
         client.records(THESIS_COLLECTION, since, None)
     params = fake.requests[0].url.params
     assert params["from"] == "2026-09-22T12:00:00Z"
@@ -211,14 +211,14 @@ def test_records_ask_for_changes_since_a_time_without_an_upper_bound() -> None:
 
 def test_stale_record_is_left_out_of_the_page() -> None:
     fake = FakeDspace([replace(fake_thesis(1), stale_duplicate=True)])
-    with OaiClient(fake.config(), fake.transport()) as client:
+    with DspaceClient(fake.config(), fake.transport()) as client:
         page = client.records(THESIS_COLLECTION, None, None)
     assert [record.first("dc.title") for record in page.records] == ["Syntetická práce číslo 1"]
 
 
 def test_refused_token_reads_the_set_again_once() -> None:
     fake = FakeDspace([fake_thesis(1)])
-    with OaiClient(fake.config(), fake.transport()) as client:
+    with DspaceClient(fake.config(), fake.transport()) as client:
         page = client.records(THESIS_COLLECTION, None, "xoai/broken")
         with pytest.raises(Unavailable, match="refused the tokens"):
             client.records(THESIS_COLLECTION, None, "xoai/broken")
@@ -228,7 +228,7 @@ def test_refused_token_reads_the_set_again_once() -> None:
 
 def test_window_without_changes_gives_an_empty_page() -> None:
     fake = FakeDspace([fake_thesis(1)])
-    with OaiClient(fake.config(), fake.transport()) as client:
+    with DspaceClient(fake.config(), fake.transport()) as client:
         page = client.records(THESIS_COLLECTION, START + timedelta(days=1), None)
     assert page.records == ()
     assert page.token is None
@@ -237,7 +237,7 @@ def test_window_without_changes_gives_an_empty_page() -> None:
 def test_time_without_a_zone_is_refused() -> None:
     fake = FakeDspace()
     with (
-        OaiClient(fake.config(), fake.transport()) as client,
+        DspaceClient(fake.config(), fake.transport()) as client,
         pytest.raises(ValueError, match="zone"),
     ):
         client.records(THESIS_COLLECTION, START.replace(tzinfo=None), None)
@@ -245,7 +245,7 @@ def test_time_without_a_zone_is_refused() -> None:
 
 def test_page_of_a_removed_thesis_is_missing() -> None:
     fake = FakeDspace([fake_thesis(1), replace(fake_thesis(2), page_gone=True)])
-    with OaiClient(fake.config(), fake.transport()) as client:
+    with DspaceClient(fake.config(), fake.transport()) as client:
         assert client.page_exists(ThesisId("fake-0001")) is True
         assert client.page_exists(ThesisId("fake-0002")) is False
 
@@ -256,5 +256,64 @@ def test_page_that_refuses_or_fails_tells_what_it_can(
 ) -> None:
     fake = FakeDspace([fake_thesis(1)])
     fake.answer_page("fake-0001", status)
-    with OaiClient(fake.config(), fake.transport()) as client:
+    with DspaceClient(fake.config(), fake.transport()) as client:
         assert client.page_exists(ThesisId("fake-0001")) is expected
+
+
+_FILE = "https://dspace.fake.test/bitstream/fake-0001/2/fake-0001.pdf.txt"
+
+
+def test_file_is_downloaded_after_the_redirect_of_dspace() -> None:
+    recorder = _Recorder(
+        httpx2.Response(503),
+        httpx2.Response(301, headers={"Location": "/bitstream/handle/fake-0001/2/x.txt"}),
+        httpx2.Response(200, content=b"text", headers={"Content-Type": "text/plain"}),
+    )
+    assert _client(recorder).download(_FILE) == b"text"
+    assert recorder.requests[-1].url.path == "/bitstream/handle/fake-0001/2/x.txt"
+
+
+def test_locked_file_that_leads_to_the_login_page_gives_nothing() -> None:
+    recorder = _Recorder(
+        httpx2.Response(302, headers={"Location": "/login"}),
+        httpx2.Response(200, content=b"<html>login</html>", headers={"Content-Type": "text/html"}),
+    )
+    assert _client(recorder).download(_FILE) is None
+
+
+def test_loop_of_redirects_gives_nothing_without_a_retry() -> None:
+    recorder = _Recorder(httpx2.Response(302, headers={"Location": "/bitstream/again"}))
+    assert _client(recorder).download(_FILE) is None
+    assert len(recorder.requests) == 6
+
+
+@pytest.mark.parametrize(
+    "location",
+    ["ftp://dspace.fake.test/x", "https://login.elsewhere.test/sso", "http://", "http://[bad/x"],
+    ids=["not-http", "other-host", "no-host", "malformed"],
+)
+def test_redirect_out_of_dspace_gives_nothing_without_a_retry(location: str) -> None:
+    recorder = _Recorder(httpx2.Response(302, headers={"Location": location}))
+    assert _client(recorder).download(_FILE) is None
+    assert len(recorder.requests) == 1
+
+
+@pytest.mark.parametrize("kind", ["Text/HTML; charset=UTF-8", "application/xhtml+xml"])
+def test_login_page_of_any_html_type_gives_nothing(kind: str) -> None:
+    recorder = _Recorder(httpx2.Response(200, content=b"<html/>", headers={"Content-Type": kind}))
+    assert _client(recorder).download(_FILE) is None
+
+
+@pytest.mark.parametrize("status", [403, 404, 500])
+def test_file_that_dspace_does_not_hand_out_gives_nothing(status: int) -> None:
+    recorder = _Recorder(httpx2.Response(status))
+    assert _client(recorder).download(_FILE) is None
+    assert len(recorder.requests) == 1
+
+
+def test_files_of_the_fake_dspace_follow_the_same_ways() -> None:
+    fake = FakeDspace([fake_thesis(1), fake_thesis(2)])
+    fake.lock_text("fake-0002")
+    with DspaceClient(fake.config(), fake.transport()) as client:
+        assert client.download(f"{fake.url}/bitstream/fake-0001/2/fake-0001.pdf.txt")
+        assert client.download(f"{fake.url}/bitstream/fake-0002/2/fake-0002.pdf.txt") is None

@@ -31,7 +31,7 @@ _PAGE_GONE = "page gone"
 
 
 class RecordSource(Protocol):
-    """What synchronization reads from DSpace, as the client in `explorer.harvest.oai` does."""
+    """What synchronization reads from DSpace, as the client in `explorer.harvest.dspace` does."""
 
     def server_time(self) -> datetime:
         """Return the time of DSpace, where the next harvest of changes starts."""

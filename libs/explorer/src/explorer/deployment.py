@@ -10,7 +10,7 @@ from pydantic import Field, SecretStr
 from explorer.config import ConfigModel, load_toml, validate
 from explorer.db.connection import DatabaseConfig
 from explorer.domain import ConfigurationError
-from explorer.harvest.oai import DspaceConfig
+from explorer.harvest.dspace import DspaceConfig
 from explorer.models.embedding import Device
 
 CONFIG_VARIABLE = "EXPLORER_CONFIG"

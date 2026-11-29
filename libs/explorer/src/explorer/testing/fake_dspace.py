@@ -21,7 +21,7 @@ from urllib.parse import unquote
 
 import httpx2
 
-from explorer.harvest.oai import DspaceConfig
+from explorer.harvest.dspace import DspaceConfig
 
 THESIS_COLLECTION = "col_fake_theses"
 OLD_THESIS_COLLECTION = "col_fake_theses_before_2006"
@@ -174,8 +174,15 @@ class FakeDspace:
             if thesis is None or thesis.page_gone:
                 return httpx2.Response(404, text="<html>Stránka nenalezena</html>")
             return httpx2.Response(200, text="<html>Stránka práce</html>")
+        if path.startswith("/bitstream/handle/"):
+            return self._file(path.removeprefix("/bitstream/handle/"))
         if path.startswith("/bitstream/"):
-            return self._file(path.removeprefix("/bitstream/"))
+            # DSpace UK sends the address of a file in OAI on to its form with /handle/.
+            target = "/bitstream/handle/" + path.removeprefix("/bitstream/")
+            return httpx2.Response(301, headers={"Location": target})
+        if path == "/login":
+            page = "<html>Přihlášení</html>".encode()
+            return httpx2.Response(200, content=page, headers={"Content-Type": "text/html"})
         return httpx2.Response(404)
 
     def _visible(self, thesis_id: str) -> FakeThesis | None:
@@ -318,9 +325,11 @@ class FakeDspace:
             return httpx2.Response(404)
         # DSpace answers a locked file with a redirect to its login page, not with an error.
         if thesis.drm == _RESTRICTED:
-            return httpx2.Response(302, headers={"Location": f"{self.url}/login"})
+            return httpx2.Response(302, headers={"Location": "/login"})
         return httpx2.Response(
-            200, content=thesis.body.encode("utf-8"), headers={"Content-Type": "text/plain"}
+            200,
+            content=thesis.body.encode("utf-8"),
+            headers={"Content-Type": "text/plain;charset=ISO-8859-1"},
         )
 
 

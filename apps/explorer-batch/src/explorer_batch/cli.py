@@ -16,7 +16,7 @@ from explorer.db.connection import connect
 from explorer.db.migrations import migrate
 from explorer.deployment import Deployment, LoggingConfig, load_deployment, scope_path
 from explorer.domain import ConfigurationError, ThesisId, Unavailable
-from explorer.harvest.oai import OaiClient
+from explorer.harvest.dspace import DspaceClient
 from explorer_batch.batch import EXIT_CONFIGURATION, EXIT_LATER, batch_run
 
 __all__ = ["EXIT_CONFIGURATION", "EXIT_LATER", "app", "main"]
@@ -84,7 +84,7 @@ def sync(
     scope = _scope(ctx, deployment)
     with (
         batch_run(deployment, "sync") as run,
-        OaiClient(deployment.config.dspace, wait=run.stop.wait) as client,
+        DspaceClient(deployment.config.dspace, wait=run.stop.wait) as client,
     ):
         run.finished = synchronize(
             run.connection,

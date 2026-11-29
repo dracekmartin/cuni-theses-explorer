@@ -1,4 +1,4 @@
-"""The client of DSpace for synchronization: OAI-PMH and the pages of theses.
+"""The client of DSpace: OAI-PMH, the pages of theses and their files.
 
 This is the boundary module for HTTP calls to DSpace, and the only place that retries them.
 """
@@ -6,10 +6,12 @@ This is the boundary module for HTTP calls to DSpace, and the only place that re
 import logging
 import time
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from types import TracebackType
 from typing import Self
+from urllib.parse import urljoin, urlsplit
 
 import httpx2
 from pydantic import Field, model_validator
@@ -21,6 +23,8 @@ from explorer.harvest.xoai import BrokenResponse, OaiResponse, parse_response
 _logger = logging.getLogger(__name__)
 _USER_AGENT = "cuni-theses-explorer (+https://github.com/dracekmartin/cuni-theses-explorer)"
 _PASSING_STATUS = (429, 502, 503, 504)
+# DSpace UK sends a file on once, and a locked one a second time, to the login page.
+_MAX_REDIRECTS = 5
 
 
 class DspaceConfig(ConfigModel):
@@ -51,7 +55,7 @@ def _sleep(seconds: float) -> bool:
     return False
 
 
-class OaiClient:
+class DspaceClient:
     """Reads DSpace one request at a time, within the rate of its configuration.
 
     After a refused or broken connection, a timeout, HTTP 429, 502, 503 or 504, or a cut-off
@@ -157,6 +161,27 @@ class OaiClient:
         """
         return self._call(f"{self._config.url}/handle/{thesis_id}", None, _page_found)
 
+    def download(self, url: str) -> bytes | None:
+        """Return the content of a file of a record, or None when DSpace does not hand it out.
+
+        DSpace UK sends the address of a file from OAI on to another address. A locked file
+        ends on the HTML page of the login instead of an error. The client follows a redirect
+        only within the host of DSpace, each step as a request of its own within the rate.
+        A redirect elsewhere, such as to a login of the university, a loop of redirects and
+        another error of one file give None, so that one file does not stop every run.
+        """
+        host = urlsplit(self._config.url).hostname
+        for _ in range(_MAX_REDIRECTS + 1):
+            answer = self._call(url, None, _file_answer)
+            if not isinstance(answer, _Redirect):
+                return answer
+            if urlsplit(answer.location).hostname != host:
+                _logger.info("DSpace sends %s on to another host", url)
+                return None
+            url = answer.location
+        _logger.warning("DSpace sends a file on more than %d times, at %s", _MAX_REDIRECTS, url)
+        return None
+
     def _oai(self, params: Mapping[str, str]) -> OaiResponse:
         return self._call(f"{self._config.url}/oai/request", params, _oai_response)
 
@@ -226,6 +251,32 @@ def _page_found(response: httpx2.Response) -> bool | None:
     if status < 400:
         return True
     _logger.warning("DSpace answered HTTP %d for %s", status, response.request.url)
+    return None
+
+
+@dataclass(frozen=True, slots=True)
+class _Redirect:
+    location: str
+
+
+def _file_answer(response: httpx2.Response) -> bytes | _Redirect | None:
+    status = response.status_code
+    if 300 <= status < 400:
+        try:
+            target = urljoin(str(response.request.url), response.headers.get("Location", ""))
+        except ValueError:
+            target = ""
+        if target.startswith(("http://", "https://")):
+            return _Redirect(target)
+        _logger.warning("DSpace sends %s on to an address that is not HTTP", response.request.url)
+        return None
+    if status == 200:
+        # The login page that a locked file leads to, never a text file of a thesis.
+        kind = response.headers.get("Content-Type", "").lower()
+        locked = kind.startswith(("text/html", "application/xhtml"))
+        return None if locked else response.content
+    if status >= 400 and status not in (401, 403, 404, 410):
+        _logger.warning("DSpace answered HTTP %d for %s", status, response.request.url)
     return None
 
 
