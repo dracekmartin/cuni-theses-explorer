@@ -1,3 +1,4 @@
+import ast
 import importlib.util
 import io
 from pathlib import Path
@@ -21,6 +22,7 @@ def _load(name: str) -> ModuleType:
 commit_message = _load("commit_message")
 check = _load("check")
 prose = _load("prose")
+docs = _load("docs")
 RULES = prose.load_rules()
 EM_DASH = chr(0x2014)
 
@@ -365,3 +367,103 @@ def test_python_stubs_are_read_like_python() -> None:
     assert prose.prose_of("typings/lib.pyi", "def f() -> int: ...  # a comment\n") == {
         1: "# a comment"
     }
+
+
+def test_a_docstring_comes_under_its_declaration_with_the_qualified_name() -> None:
+    source = (
+        '"""The module."""\n'
+        "class Run(Base):\n"
+        '    """A run."""\n'
+        "    @property\n"
+        "    def finish(self) -> None:\n"
+        '        """Finish it."""\n'
+        "        async def inner(count: int = 1):\n"
+        '            """Inside."""\n'
+        "if True:\n"
+        "    class Bare:\n"
+        "        def first(self) -> None:\n"
+        '            """First."""\n'
+    )
+    entries = docs.docstrings(ast.parse(source))
+    assert [(entry.line, entry.heading) for entry in entries] == [
+        (1, "module"),
+        (2, "class Run(Base)"),
+        (5, "@property def Run.finish(self) -> None"),
+        (7, "async def Run.finish.inner(count: int=1)"),
+        (11, "def Bare.first(self) -> None"),
+    ]
+
+
+def test_a_block_of_comments_comes_with_the_first_code_line_below_it() -> None:
+    source = (
+        "def f() -> int:\n"
+        "    # One reason\n"
+        "    # in two lines.\n"
+        "\n"
+        "    return compute()\n"
+        "    # End of f.\n"
+        "# Another block.\n"
+        "x = 1\n"
+    )
+    assert [entry.text for entry in docs.comments(source)] == [
+        ("# One reason", "# in two lines.", "code: return compute()"),
+        ("# End of f.", "code: x = 1"),
+        ("# Another block.", "code: x = 1"),
+    ]
+
+
+def test_a_form_feed_does_not_shift_the_lines_of_code() -> None:
+    source = "# A.\nx = 1\n\f\n# B.\ny = 2\n"
+    assert [entry.text for entry in docs.comments(source)] == [
+        ("# A.", "code: x = 1"),
+        ("# B.", "code: y = 2"),
+    ]
+
+
+def test_a_comment_at_the_end_of_a_line_comes_with_the_code_before_it() -> None:
+    source = "# Above.\nlimit = 5  # seconds\n"
+    assert [entry.text for entry in docs.comments(source)] == [
+        ("# Above.", "code: limit = 5  # seconds"),
+        ("# seconds", "code: limit = 5"),
+    ]
+
+
+def test_a_line_of_a_string_that_starts_with_a_hash_is_code() -> None:
+    source = '# The text has a heading.\nTEXT = """\n# heading\n"""\n# Last.\n'
+    assert [entry.text for entry in docs.comments(source)] == [
+        ("# The text has a heading.", 'code: TEXT = """'),
+        ("# Last.",),
+    ]
+
+
+def test_the_listing_of_a_folder_skips_code_and_reports_a_file_that_does_not_parse(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "good.py").write_text(
+        '"""Holds the limit."""\n\n# Seconds.\nLIMIT = 5\n\n\ndef f() -> int:\n    return LIMIT\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "broken.py").write_text("def f(:\n", encoding="utf-8")
+    assert docs.main([str(tmp_path)]) == 1
+    output = capsys.readouterr()
+    assert output.out.splitlines()[1:] == [
+        "",
+        "1 module",
+        "    Holds the limit.",
+        "",
+        "3 comment",
+        "    # Seconds.",
+        "    code: LIMIT = 5",
+    ]
+    assert "broken.py" in output.err
+
+
+def test_a_declared_encoding_is_read_and_a_folder_without_python_files_is_reported(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "old.py").write_bytes(b"# -*- coding: latin-1 -*-\n# caf\xe9\nx = 1\n")
+    (tmp_path / "empty").mkdir()
+    assert docs.main([str(tmp_path / "old.py")]) == 0
+    assert "# caf\xe9" in capsys.readouterr().out
+    assert docs.main([str(tmp_path / "empty")]) == 1
+    assert "no Python files" in capsys.readouterr().err
