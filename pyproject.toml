@@ -101,6 +101,7 @@ markers = [
     "db: needs PostgreSQL",
     "model: loads a real model, runs in the CI job models on the CPU",
     "network: calls a real external service, runs only with --network (conftest.py)",
+    "linux: sends real signals, which Windows cannot deliver, skips elsewhere (conftest.py)",
 ]
 # pytest-timeout stops a test after 120 s. The value has to be a string.
 timeout = "120"
@@ -110,6 +111,8 @@ timeout = "120"
 branch = true
 source = ["libs", "apps"]
 omit = ["*/tests/*"]
+# Also measures a program that a test starts in a process of its own, such as for SIGTERM.
+patch = ["subprocess"]
 
 [tool.coverage.report]
 show_missing = true

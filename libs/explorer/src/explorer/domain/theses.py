@@ -1,0 +1,81 @@
+"""Thesis records as the harvester reads them from DSpace, and their access status."""
+
+from dataclasses import dataclass
+from datetime import datetime
+from enum import StrEnum
+
+from explorer.domain.ids import ThesisId, Version
+
+
+@dataclass(frozen=True, slots=True)
+class MetadataValue:
+    """One value of a metadata field, such as `dc.title`, in the language DSpace gives it."""
+
+    field: str
+    value: str
+    # As DSpace writes it, such as `cs_CZ`, or None for a value without a language.
+    language: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class ThesisFile:
+    """A file of the bundles ORIGINAL (the PDFs) or TEXT (the text DSpace extracted from them)."""
+
+    bundle: str
+    # The sequence number of the file within its record, part of its address.
+    sequence: int
+    name: str
+    description: str | None
+    format: str | None
+    size: int
+    url: str
+    md5: str | None
+    # The access of the file itself, such as `open access`, when DSpace gives one.
+    access: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class ThesisRecord:
+    """One record of a thesis in OAI-PMH, as it was at its datestamp."""
+
+    thesis_id: ThesisId
+    datestamp: datetime
+    # OAI announces a removed record with a header only, without metadata and files.
+    deleted: bool
+    collection: str | None
+    metadata: tuple[MetadataValue, ...]
+    files: tuple[ThesisFile, ...]
+    # The access of the whole record, such as `restricted access`, when DSpace gives one.
+    access: str | None
+
+    def first(self, field: str) -> str | None:
+        """Return the first value of a metadata field, or None when the record lacks it."""
+        return next((item.value for item in self.metadata if item.field == field), None)
+
+
+@dataclass(frozen=True, slots=True)
+class RecordPage:
+    """One page of records, with the token that asks for the next page, None on the last one."""
+
+    records: tuple[ThesisRecord, ...]
+    token: str | None
+    # How many records the whole list has, when the server says it.
+    size: int | None = None
+
+
+class AccessStatus(StrEnum):
+    """What DSpace publishes of a thesis now."""
+
+    PUBLIC = "public"
+    # The metadata stays public, the text of the thesis does not.
+    TEXT_LOCKED = "text locked"
+    # DSpace no longer shows the thesis at all.
+    WITHDRAWN = "withdrawn"
+
+
+@dataclass(frozen=True, slots=True)
+class ThesisAccess:
+    """The current version of a thesis in the catalog and what DSpace publishes of it."""
+
+    version: Version
+    status: AccessStatus

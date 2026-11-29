@@ -392,8 +392,8 @@ chunks do not depend on a model, and each index spec embeds them with its own mo
 | Component | Responsibility | Package |
 | --- | --- | --- |
 | Batch commands | CLI commands for synchronization, text extraction, chunking, index builds, cluster jobs and map builds. Cron starts the regular ones. Every run records its start, end, outcome and counts in the catalog, and the operator page shows them | `explorer_batch` |
-| Harvester | reads changed records from OAI-PMH in the xoai format and continues after a crash. It also finds withdrawn records, which OAI does not mark | `explorer` |
-| Catalog | the only writer of the schema `catalog`: versions of theses, metadata, access status, supervisors, twin groups, texts and the runs of batch commands | `explorer` |
+| Harvester | reads pages of records from OAI-PMH in the xoai format, and the pages of theses, which show a withdrawal that OAI does not mark. It is the only part that retries requests to DSpace | `explorer` |
+| Catalog | the only writer of the schema `catalog`: versions of theses, metadata, access status, supervisors, twin groups, texts and the runs of batch commands. Its synchronization keeps where each harvest stands, so that a stopped run continues with the next page | `explorer` |
 | Text extraction | takes the text file that DSpace makes from the PDF, or extracts the text from the public PDF where that file is missing or empty. It cleans abstracts and takes the abstract from the text where the metadata abstract is missing or cut. It drops the stored text and PDF of versions that are gone and of texts that are no longer public | `explorer` |
 | Chunker | the only writer of chunks. It splits texts and metadata into the chunks of one chunking, detects the language of each chunk and deletes the chunks of versions that are gone and the body chunks of texts that are no longer public | `explorer` |
 | Index builders | builders of dense, lexical and sparse indexes. Each adds what changed since its last build and deletes its own entries of versions that are gone and of body chunks whose text is no longer public. The lexical builder lemmatizes each chunk with the lemmatizer of its language, the same one the query analyzer uses | `explorer` |
@@ -407,9 +407,15 @@ The catalog holds every thesis record that DSpace shows publicly, as DSpace find
 with a locked text or with metadata only by their metadata too. Full text is used only
 where DSpace publishes it.
 
-- The harvester reads the records changed since the last run, page by page, and continues
-  where it stopped after a crash. A query for a single record (GetRecord) does not work on
-  DSpace UK, so the harvester always reads ranges of dates.
+- A harvest reads the records changed since the start of the last finished harvest, set by
+  set and page by page. Synchronization saves each page in one transaction with the
+  position of its set, so a stopped or killed run continues with the next page. A query
+  for a single record (GetRecord) does not work on DSpace UK, so the harvester always reads
+  ranges of dates.
+- The position is a resumption token of OAI, which holds an offset in the list. The
+  request therefore has no upper bound of time: a record that changes during the harvest
+  stays in the list, and the records after it keep their offsets. When the length of the
+  list that DSpace announces drops, records left it, and the harvest reads the set again.
 - The date of change in OAI moves mostly with bulk saves in DSpace, and it need not move
   when access changes, for example when an embargo ends on its date. A periodic full run
   therefore reads all records again. It compares the list of ids in OAI with the catalog,
@@ -427,6 +433,26 @@ version, and the visibility guard compares them with the current one (section 4.
 
 When DSpace locks the text of a thesis, the catalog marks it as not public and the
 visibility guard hides its body chunks at once.
+
+The access status of a thesis is one of three:
+
+- Public: `uk.file-availability` is V, or P when only some annexes are locked, and
+  neither the record nor the text file of the body has a restricted `drm`.
+- Text locked: any other availability or `drm`. The metadata stays public. A value of
+  availability that the catalog does not know locks the text too.
+- Withdrawn: OAI sent a deleted record, a full harvest no longer lists the thesis, or its
+  page answers 404, 410, 401 or 403. A collection from which a full harvest lists no thesis
+  at all withdraws nothing, because a broken set or a renamed collection is more likely
+  than a collection whose theses all left. Another error of one page leaves the thesis as
+  it is.
+
+`explorer.catalog.access` gives the visibility guard the current version and the access
+status of each thesis.
+
+The scope of processing is a list of ids of theses, named by `scope` in the deployment
+configuration. The catalog holds every thesis. Text extraction, the chunker and the index
+builders work only on the theses in scope, and the full harvest checks only their pages. The notebook uses
+the corpus of the evaluation set v1, 5,029 theses.
 
 Hiding has to be quick, deletion does not. The visibility guard hides a withdrawn thesis,
 the old version of a corrected one and the body chunks of a locked one from the first
@@ -450,7 +476,10 @@ The catalog also records:
   last one with status O, which for a recognized rigorous thesis is its original thesis.
 - Errata, shown as one more file of the thesis.
 - Runs: every run of a batch command with its start, end, outcome and counts. A run of
-  synchronization is a SyncRun, and the state of the catalog after it is a snapshot.
+  synchronization is a SyncRun, and the state of the catalog after a finished harvest is
+  a snapshot. A run holds a lock of its command in PostgreSQL, so a second run of the same
+  command exits with 75. PostgreSQL drops the lock when the process dies, and the next run
+  closes such a run as interrupted.
 
 #### Texts and chunks
 
@@ -882,7 +911,7 @@ never serves a result whose sources changed.
 | Term | What it pins | Where it is recorded |
 | --- | --- | --- |
 | version of a thesis | the metadata and files of a record as the harvester saw them | the catalog, every chunk and index entry (section 4.2) |
-| snapshot | the state of the catalog after one synchronization run | the catalog, the manifests of index builds, map versions |
+| snapshot | the state of the catalog after one finished harvest | the catalog, the manifests of index builds, map versions |
 | manifest of an index build | the index spec, the model and its revision, the snapshot the build covers, counts, where and when it was built | the schema `index_<build>` |
 | fingerprint | a setup with its index builds and their snapshots, or the configuration of the overview or of explanations | the results files of TREC runs, the keys of the caches of results, overviews and explanations |
 | version of the evaluation set | the corpus, the queries and the judgments | `eval/`, frozen once a result was reported against it. `eval/README.md` names the parts that stay open, such as the dev part of v2 |
@@ -1093,8 +1122,11 @@ These are working names, the final naming is still open.
 | Trace | the record of what each step returned and how long it took |
 | Index spec, index build | what an index is built from (a chunking, an encoder or analyzer) and one built instance, recorded with an index manifest (model, revision, snapshot, counts) |
 | Registry | the list of named searchers, steps, index builders, model adapters and the other replaceable parts of the core that a configuration can refer to |
-| Snapshot | the state of the catalog after one synchronization run |
-| SyncRun | one scheduled synchronization pass with its recorded outcome |
+| Snapshot | the state of the catalog after one finished harvest |
+| SyncRun | one run of synchronization with its recorded outcome. A harvest that a stopped run leaves unfinished continues in the next run |
+| Harvest | one pass over OAI-PMH: the records changed since the start of the last finished harvest, or every record in a full harvest, which also withdraws what OAI no longer lists and checks the pages of the theses in scope |
+| Access status | what DSpace publishes of a thesis now: public, text locked (metadata only) or withdrawn |
+| Scope | the theses that get texts, chunks and indexes, a list of ids named by the deployment configuration. The catalog holds every thesis |
 | Twin group | records of one work: a recognized rigorous thesis with its original thesis, or the records of several attempts to defend one thesis |
 | Extractor | gets the text of a thesis version: the text file of DSpace, the PDF itself, later OCR |
 | Lemmatizer | turns the words of one language into their base forms, for lexical indexes and queries |

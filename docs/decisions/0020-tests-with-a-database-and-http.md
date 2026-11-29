@@ -3,7 +3,7 @@
 Date: 2026-11-16. Status: accepted. Since decision 0021 the live tests run once a week in
 CI, and the main job leaves out only the tests marked `model`. Since decision 0024 a digest
 fixes the image of `test-db` next to its tag, and since decision 0025 all worktrees share
-one `test-db`.
+one `test-db`. Since 2026-11-29 the core uses httpx2 (section HTTP).
 
 ## Context
 
@@ -55,6 +55,11 @@ HTTP:
   builds on httpx2, which has the same interface. Which of the two the core declares as
   its dependency is decided with the first HTTP adapter, and `explorer.testing` uses the
   same one.
+- Decided on 2026-11-29 with the client of OAI-PMH, the first HTTP adapter: the core
+  declares httpx2. The adapters of e-INFRA will build on the client of OpenAI 3, which
+  uses httpx2, so the core keeps one library of HTTP and the tests of all its adapters pass
+  the same `MockTransport`. httpx stays only as a dependency of huggingface-hub, which the
+  experiments and `explorer_models_local` install.
 - A boundary module that calls HTTP creates its client itself, with its timeouts, and takes
   only a transport from its caller. A program passes none. A test passes `MockTransport`,
   which hands each request to a function of the test instead of the network.

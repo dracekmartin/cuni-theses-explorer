@@ -45,7 +45,10 @@ Claude Code loads this file when it works on a file there (decision 0026).
   autocommit mode, so one unit of work is one `with connection.transaction()`. A change of
   a fixed schema is a new numbered file in `explorer/db/sql/`, never an edit of an applied
   one. A test takes the fixture `database` (with the schema) or `empty_database` and is
-  marked `db`.
+  marked `db`. A module that queries the database wraps the queries in
+  `passing_failures`, which turns a lost connection or a lock conflict into `Unavailable`
+  and leaves an error that every run would repeat as it is. A program other than
+  `db migrate` calls `check_schema` when it starts.
 - **Logging:** code in `libs/` writes to `logging.getLogger(__name__)`, and only
   a program in `apps/` configures logging. A log names a thesis by its id and version,
   never by its text, title, abstract or the names of its people. No IP addresses or
@@ -63,7 +66,10 @@ Claude Code loads this file when it works on a file there (decision 0026).
   promises. It finds the classes in the registry, so a new class changes no existing
   test. Every command that works in units of work has a test that stops it, runs it again
   and compares the result with a run that was not stopped, and the first such command of
-  a program also gets a test with a real SIGTERM (decisions 0019 and 0027).
+  a program also gets a test with a real SIGTERM (decisions 0019 and 0027). That test is
+  marked `linux` and skips on other systems, because Windows cannot deliver the signal.
+  `skipif` does not do: the root `conftest.py` turns a skipped test marked `db` into
+  a failure.
 - **External services in tests:** an HTTP adapter creates its client itself, with its
   timeouts, and takes only a transport from its caller. Its tests pass `MockTransport`
   with responses written by hand, never copied from DSpace or e-INFRA. A test that calls

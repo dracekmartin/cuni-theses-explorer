@@ -5,7 +5,7 @@ import pytest
 from psycopg import errors
 
 from explorer.db.connection import DatabaseConfig, connect
-from explorer.db.migrations import Migration, load_migrations, migrate
+from explorer.db.migrations import Migration, check_schema, load_migrations, migrate
 from explorer.domain import ConfigurationError, Unavailable
 from explorer.testing.database import TEST_PASSWORD
 
@@ -135,6 +135,43 @@ def test_lock_held_by_another_session_is_unavailable(empty_database: DatabaseCon
             other.execute("LOCK TABLE item")
             with pytest.raises(Unavailable, match="lock timeout"):
                 migrate(connection, [table, column])
+
+
+@pytest.mark.db
+def test_check_passes_on_a_database_with_every_migration(database: DatabaseConfig) -> None:
+    with connect(database, TEST_PASSWORD) as connection:
+        check_schema(connection)
+
+
+@pytest.mark.db
+def test_check_names_the_missing_migration_and_changes_nothing(
+    empty_database: DatabaseConfig,
+) -> None:
+    with connect(empty_database, TEST_PASSWORD) as connection:
+        with pytest.raises(ConfigurationError, match=r"lacks migration 0001.*db migrate"):
+            check_schema(connection)
+        table = connection.execute("SELECT to_regclass('public.explorer_migrations')")
+        assert table.fetchone() == (None,)
+
+
+@pytest.mark.db
+def test_check_refuses_a_missing_later_migration(empty_database: DatabaseConfig) -> None:
+    one, two = _migration(1, "CREATE SCHEMA one;"), _migration(2, "CREATE SCHEMA two;")
+    with connect(empty_database, TEST_PASSWORD) as connection:
+        migrate(connection, [one])
+        with pytest.raises(ConfigurationError, match="lacks migration 0002"):
+            check_schema(connection, [one, two])
+
+
+@pytest.mark.db
+def test_check_refuses_a_changed_and_a_newer_migration(empty_database: DatabaseConfig) -> None:
+    one, two = _migration(1, "CREATE SCHEMA one;"), _migration(2, "CREATE SCHEMA two;")
+    with connect(empty_database, TEST_PASSWORD) as connection:
+        migrate(connection, [one, two])
+        with pytest.raises(ConfigurationError, match="0001 changed"):
+            check_schema(connection, [_migration(1, "CREATE SCHEMA uno;"), two])
+        with pytest.raises(ConfigurationError, match="newer than this program"):
+            check_schema(connection, [one])
 
 
 @pytest.mark.db

@@ -11,17 +11,16 @@ from dataclasses import dataclass
 from importlib.resources import files
 from importlib.resources.abc import Traversable
 
-from psycopg import Connection, OperationalError
+from psycopg import Connection
 from psycopg.rows import TupleRow
 
+from explorer.db.connection import passing_failures
 from explorer.domain import ConfigurationError, Unavailable
 
 _logger = logging.getLogger(__name__)
 _FILE = re.compile(r"(\d{4})-([a-z0-9-]+)\.sql")
 # Any number that no other code of the project uses as an advisory lock.
 _LOCK = 4_242_001
-# SQLSTATE of conflicts with other sessions, which pass. Other errors of the SQL repeat.
-_PASSING = ("40", "55P03")
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,12 +63,28 @@ def migrate(
     raises ConfigurationError. Any other error of the SQL is raised as it is.
     """
     migrations = load_migrations() if migrations is None else migrations
-    try:
+    with passing_failures(connection, "migrations stopped"):
         return _apply_locked(connection, migrations)
-    except OperationalError as err:
-        if not connection.broken and not (err.sqlstate or "").startswith(_PASSING):
-            raise
-        raise Unavailable(f"migrations stopped: {err}") from err
+
+
+def check_schema(
+    connection: Connection[TupleRow], migrations: Sequence[Migration] | None = None
+) -> None:
+    """Raise ConfigurationError unless the database has exactly the migrations of this program.
+
+    It changes nothing. A program other than `db migrate` calls it when it starts.
+    """
+    migrations = load_migrations() if migrations is None else migrations
+    with passing_failures(connection, "cannot read the migrations of the database"):
+        exists = connection.execute(
+            "SELECT to_regclass('public.explorer_migrations') IS NOT NULL"
+        ).fetchone()
+        missing = _missing(connection, migrations) if exists and exists[0] else list(migrations)
+    if missing:
+        raise ConfigurationError(
+            f"the database lacks migration {missing[0].version:04d},"
+            " apply the migrations first: explorer-batch db migrate"
+        )
 
 
 def _apply_locked(
@@ -92,22 +107,8 @@ def _apply(connection: Connection[TupleRow], migrations: Sequence[Migration]) ->
         " version integer PRIMARY KEY, name text NOT NULL, checksum text NOT NULL,"
         " applied_at timestamptz NOT NULL DEFAULT now())"
     )
-    rows = connection.execute("SELECT version, checksum FROM public.explorer_migrations")
-    applied: dict[int, str] = dict(rows.fetchall())
-    # An older program would run against tables it does not know.
-    if unknown := set(applied) - {migration.version for migration in migrations}:
-        raise ConfigurationError(
-            f"the database has migration {max(unknown):04d}, newer than this program"
-        )
-    for migration in migrations:
-        if migration.version in applied and applied[migration.version] != migration.checksum:
-            raise ConfigurationError(
-                f"migration {migration.version:04d} changed after it was applied, add a new one"
-            )
     done: list[Migration] = []
-    for migration in migrations:
-        if migration.version in applied:
-            continue
+    for migration in _missing(connection, migrations):
         with connection.transaction():
             # The limit of the connection fits a request, a migration may run much longer.
             connection.execute("SET LOCAL statement_timeout = 0")
@@ -121,3 +122,20 @@ def _apply(connection: Connection[TupleRow], migrations: Sequence[Migration]) ->
         _logger.info("applied migration %04d %s", migration.version, migration.name)
         done.append(migration)
     return done
+
+
+def _missing(connection: Connection[TupleRow], migrations: Sequence[Migration]) -> list[Migration]:
+    # One comparison for db migrate and for the check at start, so they never disagree.
+    rows = connection.execute("SELECT version, checksum FROM public.explorer_migrations")
+    applied: dict[int, str] = dict(rows.fetchall())
+    # An older program would run against tables it does not know.
+    if unknown := set(applied) - {migration.version for migration in migrations}:
+        raise ConfigurationError(
+            f"the database has migration {max(unknown):04d}, newer than this program"
+        )
+    for migration in migrations:
+        if migration.version in applied and applied[migration.version] != migration.checksum:
+            raise ConfigurationError(
+                f"migration {migration.version:04d} changed after it was applied, add a new one"
+            )
+    return [migration for migration in migrations if migration.version not in applied]

@@ -1,6 +1,7 @@
 """Rules for tests that need PostgreSQL, a real model or a real service."""
 
 import os
+import sys
 from collections.abc import Generator, Iterator
 
 import pytest
@@ -23,16 +24,20 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    """Skip the tests marked network unless the run asked for them."""
-    if config.getoption("--network"):
-        return
-    skip = pytest.mark.skip(reason="calls a real external service, run with --network")
+    """Skip the tests marked network unless the run asked for them, and linux off Linux."""
+    network = pytest.mark.skip(reason="calls a real external service, run with --network")
+    linux = pytest.mark.skip(reason="sends a real signal, which only Linux delivers")
     for item in items:
-        if item.get_closest_marker("network") is not None:
-            item.add_marker(skip)
+        if item.get_closest_marker("network") is not None and not config.getoption("--network"):
+            item.add_marker(network)
+        if item.get_closest_marker("linux") is not None and sys.platform != "linux":
+            item.add_marker(linux)
 
 
 def _must_not_skip(item: pytest.Item) -> bool:
+    # CI runs on Linux, so a test with a real signal is skipped only on the notebook.
+    if item.get_closest_marker("linux") is not None and sys.platform != "linux":
+        return False
     if any(item.get_closest_marker(name) is not None for name in _NEVER_SKIP):
         return True
     return item.get_closest_marker("network") is not None and bool(

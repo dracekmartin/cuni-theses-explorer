@@ -10,6 +10,7 @@ from pydantic import Field, SecretStr
 from explorer.config import ConfigModel, load_toml, validate
 from explorer.db.connection import DatabaseConfig
 from explorer.domain import ConfigurationError
+from explorer.harvest.oai import DspaceConfig
 
 CONFIG_VARIABLE = "EXPLORER_CONFIG"
 _PREFIX = "EXPLORER_"
@@ -26,6 +27,10 @@ class DeploymentConfig(ConfigModel):
 
     database: DatabaseConfig
     logging: LoggingConfig = LoggingConfig()
+    dspace: DspaceConfig = DspaceConfig()
+    # A file with the ids of the theses that get texts, chunks and indexes, relative to the
+    # configuration file. Without it every thesis in the catalog gets them.
+    scope: Path | None = None
 
 
 class Secrets(ConfigModel):
@@ -47,6 +52,11 @@ def load_deployment(option: Path | None, environment: Mapping[str, str]) -> Depl
     """Return the deployment named by the option `--config` or else by `EXPLORER_CONFIG`."""
     path = option or _path_from(environment)
     return Deployment(load_toml(path, DeploymentConfig), read_secrets(environment))
+
+
+def scope_path(option: Path | None, environment: Mapping[str, str], scope: Path) -> Path:
+    """Return the path of the scope, which counts from the folder of the configuration file."""
+    return (option or _path_from(environment)).parent / scope
 
 
 def read_secrets(environment: Mapping[str, str]) -> Secrets:

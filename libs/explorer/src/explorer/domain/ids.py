@@ -7,3 +7,6 @@ ThesisId = NewType("ThesisId", str)
 
 ChunkId = NewType("ChunkId", int)
 """The id of a chunk within one chunking."""
+
+Version = NewType("Version", int)
+"""The number of a version of a thesis in the catalog, counted from 1 for each thesis."""

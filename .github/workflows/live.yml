@@ -25,16 +25,8 @@ jobs:
       - name: Tests against the real services
         env:
           EXPLORER_EINFRA_API_KEY: ${{ secrets.EXPLORER_EINFRA_API_KEY }}
-        run: |
-          set +e
-          uv run --no-sync pytest -m network --network
-          code=$?
-          # An empty run passes only until the first package of libs/ or apps/ calls HTTP.
-          if [ "$code" -eq 5 ] && ! grep -rqE '^\s*(import|from)\s+httpx' libs/*/src apps/*/src; then
-            echo "No HTTP adapter yet."
-            exit 0
-          fi
-          exit $code
+        # The client of OAI-PMH has its live test, so an empty run fails like any other.
+        run: uv run --no-sync pytest -m network --network
 
       # Also after failed tests, so each check reports on its own.
       - name: Known vulnerabilities (uv audit)

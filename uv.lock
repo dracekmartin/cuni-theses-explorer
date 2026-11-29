@@ -218,6 +218,7 @@ name = "explorer"
 version = "0.1.0"
 source = { editable = "libs/explorer" }
 dependencies = [
+    { name = "httpx2" },
     { name = "numpy" },
     { name = "psycopg", extra = ["binary"] },
     { name = "psycopg-pool" },
@@ -226,6 +227,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "httpx2", specifier = ">=2.16.0" },
     { name = "numpy", specifier = ">=2.5.3" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.9" },
     { name = "psycopg-pool", specifier = ">=3.3.3" },

@@ -1,6 +1,8 @@
 """Connections to PostgreSQL, the boundary module of the database."""
 
 import os
+from collections.abc import Generator
+from contextlib import contextmanager
 
 from psycopg import Connection, OperationalError
 from psycopg.conninfo import make_conninfo
@@ -21,6 +23,12 @@ _REFUSED = (
     "permission denied for database",
     "does not exist",
 )
+# SQLSTATE of conflicts with other sessions, which pass: serialization failures and
+# deadlocks (40), and a lock that did not come in time (55P03).
+_PASSING = ("40", "55P03")
+
+type DatabaseConnection = Connection[TupleRow]
+"""A connection that `connect` returns, for code outside the core that does not import psycopg."""
 
 
 class DatabaseConfig(ConfigModel):
@@ -69,6 +77,21 @@ def open_pool(
         pool.close()
         raise Unavailable(f"{_where(database)} does not answer") from err
     return pool
+
+
+@contextmanager
+def passing_failures(connection: Connection[TupleRow], what: str) -> Generator[None]:
+    """Turn a lost connection, or a lock or a conflict with another session, into Unavailable.
+
+    Other errors of the database stay as they are, because a later run would repeat them.
+    """
+    try:
+        yield
+    except OperationalError as err:
+        if not connection.broken and not (err.sqlstate or "").startswith(_PASSING):
+            raise
+        # The server writes no values of the statement into these messages.
+        raise Unavailable(f"{what}: {err}") from err
 
 
 def _refuse_redirecting_variables() -> None:

@@ -4,19 +4,22 @@ import logging
 import os
 import sys
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, NoReturn
 
 import typer
 
+from explorer.catalog.scope import read_scope
+from explorer.catalog.sync import synchronize
 from explorer.db.connection import connect
 from explorer.db.migrations import migrate
-from explorer.deployment import Deployment, LoggingConfig, load_deployment
-from explorer.domain import ConfigurationError, Unavailable
+from explorer.deployment import Deployment, LoggingConfig, load_deployment, scope_path
+from explorer.domain import ConfigurationError, ThesisId, Unavailable
+from explorer.harvest.oai import OaiClient
+from explorer_batch.batch import EXIT_CONFIGURATION, EXIT_LATER, batch_run
 
-# From sysexits: a later run can succeed, or the configuration has to change first.
-EXIT_LATER = 75
-EXIT_CONFIGURATION = 78
+__all__ = ["EXIT_CONFIGURATION", "EXIT_LATER", "app", "main"]
 
 # A pretty traceback lists local variables, among them secrets and texts of theses.
 app = typer.Typer(no_args_is_help=True, add_completion=False, pretty_exceptions_enable=False)
@@ -52,6 +55,49 @@ def db_migrate(ctx: typer.Context) -> None:
     typer.echo(f"applied {len(applied)} migration(s)")
 
 
+@app.command("sync")
+def sync(
+    ctx: typer.Context,
+    *,
+    full: Annotated[
+        bool,
+        typer.Option(
+            "--full",
+            help="Read every record, withdraw the theses that OAI no longer lists and check"
+            " the pages of the theses in scope.",
+        ),
+    ] = False,
+    since: Annotated[
+        datetime | None,
+        typer.Option(
+            "--from",
+            formats=["%Y-%m-%d", "%Y-%m-%dT%H:%M:%S"],
+            help="Read the records changed since this time in UTC, instead of since the end"
+            " of the last harvest.",
+        ),
+    ] = None,
+) -> None:
+    """Bring the catalog in step with DSpace, continuing a stopped run."""
+    if full and since is not None:
+        raise typer.BadParameter("--full reads every record, it takes no --from")
+    deployment = _start_command(ctx)
+    scope = _scope(ctx, deployment)
+    with (
+        batch_run(deployment, "sync") as run,
+        OaiClient(deployment.config.dspace, wait=run.stop.wait) as client,
+    ):
+        run.finished = synchronize(
+            run.connection,
+            client,
+            run.run,
+            run.stop.is_set,
+            run.counts,
+            full=full,
+            since=None if since is None else since.replace(tzinfo=UTC),
+            scope=scope,
+        )
+
+
 def main() -> None:
     """Run the program and turn the failures that its caller reacts to into exit codes."""
     try:
@@ -62,13 +108,24 @@ def main() -> None:
         _exit(EXIT_LATER, f"unavailable, run again later: {err}")
 
 
-def _start_command(ctx: typer.Context) -> Deployment:
+def _options(ctx: typer.Context) -> _Options:
     options = ctx.find_object(_Options)
     if options is None:
         raise TypeError("the main command did not store its options")
-    deployment = load_deployment(options.config, os.environ)
+    return options
+
+
+def _start_command(ctx: typer.Context) -> Deployment:
+    deployment = load_deployment(_options(ctx).config, os.environ)
     _configure_logging(deployment.config.logging)
     return deployment
+
+
+def _scope(ctx: typer.Context, deployment: Deployment) -> frozenset[ThesisId] | None:
+    scope = deployment.config.scope
+    if scope is None:
+        return None
+    return read_scope(scope_path(_options(ctx).config, os.environ, scope))
 
 
 def _configure_logging(config: LoggingConfig) -> None:
