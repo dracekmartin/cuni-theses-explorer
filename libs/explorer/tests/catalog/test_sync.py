@@ -364,12 +364,12 @@ class _PoisonedSecondPage:
     def __init__(self, client: DspaceClient) -> None:
         self._client = client
         self._pages = 0
-        self.server_time = client.server_time
-        self.thesis_sets = client.thesis_sets
+        self.fetch_server_time = client.fetch_server_time
+        self.fetch_thesis_sets = client.fetch_thesis_sets
         self.page_exists = client.page_exists
 
-    def records(self, set_spec: str, since: datetime | None, token: str | None) -> RecordPage:
-        page = self._client.records(set_spec, since, token)
+    def fetch_records(self, set_spec: str, since: datetime | None, token: str | None) -> RecordPage:
+        page = self._client.fetch_records(set_spec, since, token)
         self._pages += 1
         if self._pages != 2:
             return page

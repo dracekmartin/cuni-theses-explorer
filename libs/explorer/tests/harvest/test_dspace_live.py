@@ -13,9 +13,9 @@ pytestmark = pytest.mark.network
 def test_dspace_answers_in_the_shape_that_synchronization_reads() -> None:
     # Only booleans reach the asserts, so a failure prints no metadata of a thesis.
     with DspaceClient(DspaceConfig()) as client:
-        client.server_time()
-        sets = client.thesis_sets()
-        page = client.records(sets[0], None, None)
+        client.fetch_server_time()
+        sets = client.fetch_thesis_sets()
+        page = client.fetch_records(sets[0], None, None)
         has_records = len(page.records) > 0
         # Synchronization notices a shrinking list by this size.
         has_size = page.size is not None
@@ -39,7 +39,7 @@ def test_dspace_answers_in_the_shape_that_synchronization_reads() -> None:
 
 def test_text_of_a_public_body_matches_its_size_and_md5() -> None:
     with DspaceClient(DspaceConfig()) as client:
-        page = client.records(client.thesis_sets()[0], None, None)
+        page = client.fetch_records(client.fetch_thesis_sets()[0], None, None)
         bodies = [
             body
             for record in page.records

@@ -33,15 +33,15 @@ _PAGE_GONE = "page gone"
 class RecordSource(Protocol):
     """What synchronization reads from DSpace, as the client in `explorer.harvest.dspace` does."""
 
-    def server_time(self) -> datetime:
+    def fetch_server_time(self) -> datetime:
         """Return the time of DSpace, where the next harvest of changes starts."""
         ...
 
-    def thesis_sets(self) -> tuple[str, ...]:
+    def fetch_thesis_sets(self) -> tuple[str, ...]:
         """Return the sets that hold theses."""
         ...
 
-    def records(self, set_spec: str, since: datetime | None, token: str | None) -> RecordPage:
+    def fetch_records(self, set_spec: str, since: datetime | None, token: str | None) -> RecordPage:
         """Return the page of a set that the token names, or its first page without one."""
         ...
 
@@ -107,14 +107,14 @@ def _open_harvest(
     if unfinished is not None and since is None and (unfinished.full or not full):
         _logger.info("continuing harvest %d", unfinished.id)
         return unfinished
-    until = source.server_time()
+    until = source.fetch_server_time()
     if not full and since is None:
         last = connection.execute(
             "SELECT until FROM catalog.harvests WHERE finished_run IS NOT NULL"
             " ORDER BY id DESC LIMIT 1"
         ).fetchone()
         since = None if last is None else last[0]
-    sets = source.thesis_sets()
+    sets = source.fetch_thesis_sets()
     with connection.transaction():
         if unfinished is not None:
             connection.execute(
@@ -164,13 +164,13 @@ def _read_set(
 ) -> bool:
     set_spec, token, size = position.set_spec, position.token, position.size
     while not stopping():
-        page = source.records(set_spec, harvest.since, token)
+        page = source.fetch_records(set_spec, harvest.since, token)
         # A token holds an offset, so a list that lost records skips as many after it.
         if token is not None and size is not None and page.size is not None and page.size < size:
             _logger.warning(
                 "set %s shrank from %d records to %d, reading it again", set_spec, size, page.size
             )
-            page = source.records(set_spec, harvest.since, None)
+            page = source.fetch_records(set_spec, harvest.since, None)
             counts["sets_read_again"] += 1
         size = page.size if page.size is not None else size
         saved: Counter[str] = Counter()

@@ -1,6 +1,11 @@
-"""The client of DSpace: OAI-PMH, the pages of theses and their files.
+"""`explorer-batch sync` and `explorer-batch extract` read DSpace through `DspaceClient`.
 
-This is the boundary module for HTTP calls to DSpace, and the only place that retries them.
+DSpace is the repository software that holds the theses of Charles University at
+dspace.cuni.cz. The client reads three things from it. The first are records, the metadata
+and the file list of each thesis, over OAI-PMH (a protocol in which digital libraries hand
+out their records). The second is the public page of a thesis, and the third are the files
+of a record, such as its text. In the application, no other code sends requests to DSpace
+or repeats a failed request.
 """
 
 import logging
@@ -23,12 +28,19 @@ from explorer.harvest.xoai import BrokenResponse, OaiResponse, parse_response
 _logger = logging.getLogger(__name__)
 _USER_AGENT = "cuni-theses-explorer (+https://github.com/dracekmartin/cuni-theses-explorer)"
 _PASSING_STATUS = (429, 502, 503, 504)
-# DSpace UK sends a file on once, and a locked one a second time, to the login page.
+# DSpace redirects a file once, and a locked file a second time, to its login page.
 _MAX_REDIRECTS = 5
 
 
 class DspaceConfig(ConfigModel):
-    """Where DSpace is, which of its collections hold theses, and the limits of reading it."""
+    """The section `[dspace]` of the TOML file of a deployment, which `DspaceClient` reads.
+
+    A deployment is one installation of the application with its own file in
+    `config/deployment/`. `url` says where DSpace is. DSpace keeps the theses in collections,
+    and OAI-PMH offers each collection as a set. `explorer-batch sync` reads only the sets of
+    the collections named in `thesis_collections`. The remaining fields limit how fast the
+    client asks, how long it waits for an answer and how often it tries again.
+    """
 
     url: str = Field(default="https://dspace.cuni.cz", pattern=r"^https?://\S+[^/]$")
     thesis_collections: tuple[str, ...] = Field(
@@ -43,8 +55,8 @@ class DspaceConfig(ConfigModel):
     max_wait_seconds: float = Field(default=60, ge=0)
 
     @model_validator(mode="after")
-    def _first_wait_within_the_cap(self) -> Self:
-        # Otherwise the first retry would already exceed the cap and never happen.
+    def _check_first_wait(self) -> Self:
+        # Otherwise the first retry would already wait longer than `max_wait_seconds`.
         if self.first_wait_seconds > self.max_wait_seconds:
             raise ValueError("first_wait_seconds must not exceed max_wait_seconds")
         return self
@@ -56,12 +68,20 @@ def _sleep(seconds: float) -> bool:
 
 
 class DspaceClient:
-    """Reads DSpace one request at a time, within the rate of its configuration.
+    """Sends requests to DSpace on behalf of `explorer-batch sync` and `extract`, one at a time.
 
-    After a refused or broken connection, a timeout, HTTP 429, 502, 503 or 504, or a cut-off
-    body, the client asks again after a growing wait, and `Retry-After` sets the wait up to
-    its cap. A request that fails every attempt raises Unavailable. `wait` waits between the
-    attempts and returns True when the program asks to stop, as `threading.Event.wait` does.
+    The client starts at most `requests_per_second` requests a second. After a refused,
+    broken or cut-off connection, a timeout, HTTP 429, 502, 503 or 504, or an OAI-PMH answer
+    that is not a whole XML document, it asks again. The wait starts at `first_wait_seconds`
+    and doubles up to `max_wait_seconds`, and a header `Retry-After` replaces it.
+
+    `Unavailable` comes when every attempt failed, when `Retry-After` asks for more than
+    `max_wait_seconds`, when OAI-PMH answers with another HTTP 5xx status and when the
+    program stops during a wait. A batch command such as `explorer-batch sync` then exits
+    with 75, the code for "run again later". An OAI-PMH answer with HTTP 4xx other than 429
+    raises `ConfigurationError`, because then `url` is wrong. The parameter `wait` of the
+    constructor waits between the attempts and returns True when the program asks to stop,
+    as `threading.Event.wait` does.
     """
 
     def __init__(
@@ -98,20 +118,24 @@ class DspaceClient:
         """Close the connections to DSpace."""
         self._client.close()
 
-    def server_time(self) -> datetime:
-        """Return the time of DSpace, where the next harvest of changes starts."""
-        return self._oai({"verb": "Identify"}).response_date
+    def fetch_server_time(self) -> datetime:
+        """Return the current time of DSpace.
 
-    def thesis_sets(self) -> tuple[str, ...]:
-        """Return the sets of the collections named in the configuration.
+        `explorer-batch sync` stores it when it starts, and its next run reads the records
+        changed since then.
+        """
+        return self._ask_oai({"verb": "Identify"}).response_date
 
-        A name that no collection has raises ConfigurationError, because a full harvest
-        would otherwise withdraw the theses of a renamed collection.
+    def fetch_thesis_sets(self) -> tuple[str, ...]:
+        """Return the OAI-PMH sets of the collections named in `thesis_collections`.
+
+        A name that no collection has raises `ConfigurationError`, because otherwise the
+        theses of a renamed collection would stop being read and nobody would notice.
         """
         found: list[tuple[str, str]] = []
         params: dict[str, str] = {"verb": "ListSets"}
         while True:
-            response = self._oai(params)
+            response = self._ask_oai(params)
             found.extend(
                 (spec, name)
                 for spec, name in response.sets
@@ -124,19 +148,27 @@ class DspaceClient:
             raise ConfigurationError(f"DSpace has no collection named {', '.join(sorted(missing))}")
         return tuple(spec for spec, _ in found)
 
-    def records(self, set_spec: str, since: datetime | None, token: str | None) -> RecordPage:
-        """Return the next page of records of a set changed since a time, or of all records.
+    def fetch_records(self, set_spec: str, since: datetime | None, token: str | None) -> RecordPage:
+        """Return the next page of records of a set, those changed since `since` or all of them.
 
-        The request has no upper bound of time. A record that changes during a harvest then
-        stays in the list, and the offset that the token holds does not move.
+        OAI-PMH hands out a long list in pages. Each page except the last carries
+        a resumption token, a string that holds the position of the next page in the list,
+        and `token` None asks for the first page. The request has no upper bound of time, so
+        a record that changes during the reading stays in the list and the positions that
+        later tokens hold stay valid.
+
+        DSpace may refuse a token with the error `badResumptionToken`. The set then starts
+        again from its first page, once per set for the life of the client, and a second
+        refusal raises `Unavailable`. The error `noRecordsMatch` gives an empty page, and
+        another error raises `ValueError`.
         """
         if token is not None:
             params = {"verb": "ListRecords", "resumptionToken": token}
         else:
             params = {"verb": "ListRecords", "metadataPrefix": "xoai", "set": set_spec}
             if since is not None:
-                params["from"] = _oai_time(since)
-        response = self._oai(params)
+                params["from"] = _format_oai_time(since)
+        response = self._ask_oai(params)
         if response.error == "badResumptionToken" and token is not None:
             # A token that DSpace keeps refusing would read the first page forever.
             if set_spec in self._restarted:
@@ -144,7 +176,7 @@ class DspaceClient:
             self._restarted.add(set_spec)
             # Saving a record twice changes nothing, so the set may start again.
             _logger.warning("DSpace refused the token of set %s, reading the set again", set_spec)
-            return self.records(set_spec, since, None)
+            return self.fetch_records(set_spec, since, None)
         if response.error == "noRecordsMatch":
             return RecordPage((), None)
         if response.error is not None:
@@ -154,25 +186,32 @@ class DspaceClient:
         return RecordPage(response.records, response.token, response.size)
 
     def page_exists(self, thesis_id: ThesisId) -> bool | None:
-        """Return whether DSpace shows the page of a thesis, or None when its answer says neither.
+        """Return whether DSpace answers the public page of a thesis, or None when it cannot tell.
 
-        A removed thesis answers 404 or 410, a thesis that is not public 401 or 403. Another
-        error of one page leaves the thesis as it is, so that it does not stop every run.
+        The page is `<url>/handle/<thesis id>`, with `url` from `DspaceConfig` and the
+        handle, the id of a thesis in DSpace, such as `20.500.11956/184050`. An answer below
+        400, a redirect included, gives True. A removed thesis answers 404 or 410 and a thesis
+        that is not public 401 or 403, which gives False. Another HTTP error of one page gives
+        None and leaves the thesis as it is, so that one page does not stop every run. The
+        failures that the client repeats end as `Unavailable` once the attempts run out.
         """
-        return self._call(f"{self._config.url}/handle/{thesis_id}", None, _page_found)
+        return self._get_with_retries(
+            f"{self._config.url}/handle/{thesis_id}", None, _read_page_answer
+        )
 
     def download(self, url: str) -> bytes | None:
         """Return the content of a file of a record, or None when DSpace does not hand it out.
 
-        DSpace UK sends the address of a file from OAI on to another address. A locked file
-        ends on the HTML page of the login instead of an error. The client follows a redirect
-        only within the host of DSpace, each step as a request of its own within the rate.
-        A redirect elsewhere, such as to a login of the university, a loop of redirects and
-        another error of one file give None, so that one file does not stop every run.
+        The DSpace of Charles University redirects the address of a file from OAI-PMH to
+        another address, and a locked file on to the HTML page where users of the university
+        log in. The client follows a redirect only within the host of `url`, each step as
+        a request of its own within `requests_per_second`. A redirect to another host, more
+        than five redirects, the login page and another HTTP error of one file give None,
+        so that one file does not stop every run.
         """
         host = urlsplit(self._config.url).hostname
         for _ in range(_MAX_REDIRECTS + 1):
-            answer = self._call(url, None, _file_answer)
+            answer = self._get_with_retries(url, None, _read_file_answer)
             if not isinstance(answer, _Redirect):
                 return answer
             if urlsplit(answer.location).hostname != host:
@@ -182,10 +221,10 @@ class DspaceClient:
         _logger.warning("DSpace sends a file on more than %d times, at %s", _MAX_REDIRECTS, url)
         return None
 
-    def _oai(self, params: Mapping[str, str]) -> OaiResponse:
-        return self._call(f"{self._config.url}/oai/request", params, _oai_response)
+    def _ask_oai(self, params: Mapping[str, str]) -> OaiResponse:
+        return self._get_with_retries(f"{self._config.url}/oai/request", params, _read_oai_response)
 
-    def _call[T](
+    def _get_with_retries[T](
         self,
         url: str,
         params: Mapping[str, str] | None,
@@ -195,13 +234,13 @@ class DspaceClient:
         wait = config.first_wait_seconds
         reason = ""
         for attempt in range(1, config.attempts + 1):
-            self._pace()
+            self._wait_for_rate_limit()
             retry_after: float | None = None
             try:
                 response = self._client.get(url, params=params)
                 if response.status_code in _PASSING_STATUS:
                     reason = f"HTTP {response.status_code}"
-                    retry_after = _retry_after(response)
+                    retry_after = _read_retry_after(response)
                 else:
                     return read(response)
             except httpx2.TimeoutException:
@@ -229,7 +268,7 @@ class DspaceClient:
             wait = min(wait * 2, config.max_wait_seconds)
         raise Unavailable(f"DSpace did not answer {url}: {reason} after {config.attempts} attempts")
 
-    def _pace(self) -> None:
+    def _wait_for_rate_limit(self) -> None:
         pause = self._next_start - time.monotonic()
         # A fraction of a second, short enough to wait out even after a stop.
         if pause > 0:
@@ -237,14 +276,14 @@ class DspaceClient:
         self._next_start = time.monotonic() + 1 / self._config.requests_per_second
 
 
-def _oai_response(response: httpx2.Response) -> OaiResponse:
-    _refuse(response, "OAI-PMH")
+def _read_oai_response(response: httpx2.Response) -> OaiResponse:
+    _raise_if_refused(response, "OAI-PMH")
     if response.status_code != 200:
         raise ConfigurationError(f"OAI-PMH answered HTTP {response.status_code}")
     return parse_response(response.content)
 
 
-def _page_found(response: httpx2.Response) -> bool | None:
+def _read_page_answer(response: httpx2.Response) -> bool | None:
     status = response.status_code
     if status in (401, 403, 404, 410):
         return False
@@ -259,7 +298,7 @@ class _Redirect:
     location: str
 
 
-def _file_answer(response: httpx2.Response) -> bytes | _Redirect | None:
+def _read_file_answer(response: httpx2.Response) -> bytes | _Redirect | None:
     status = response.status_code
     if 300 <= status < 400:
         try:
@@ -280,7 +319,7 @@ def _file_answer(response: httpx2.Response) -> bytes | _Redirect | None:
     return None
 
 
-def _refuse(response: httpx2.Response, what: str) -> None:
+def _raise_if_refused(response: httpx2.Response, what: str) -> None:
     status = response.status_code
     if 400 <= status < 500:
         raise ConfigurationError(f"DSpace refused {what} with HTTP {status}, check dspace.url")
@@ -288,7 +327,7 @@ def _refuse(response: httpx2.Response, what: str) -> None:
         raise Unavailable(f"DSpace failed on {what} with HTTP {status}")
 
 
-def _retry_after(response: httpx2.Response) -> float | None:
+def _read_retry_after(response: httpx2.Response) -> float | None:
     value = response.headers.get("Retry-After", "").strip()
     if value.isdigit():
         return float(value)
@@ -301,7 +340,7 @@ def _retry_after(response: httpx2.Response) -> float | None:
     return max(0.0, (when - datetime.now(UTC)).total_seconds())
 
 
-def _oai_time(moment: datetime) -> str:
+def _format_oai_time(moment: datetime) -> str:
     if moment.tzinfo is None:
         raise ValueError("a time for OAI-PMH needs a time zone")
     return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")

@@ -60,7 +60,7 @@ def _ok() -> httpx2.Response:
 
 def test_429_waits_as_long_as_retry_after_says() -> None:
     recorder = _Recorder(httpx2.Response(429, headers={"Retry-After": "7"}), _ok())
-    assert _client(recorder).server_time() == datetime(2026, 11, 1, 12, 0, tzinfo=UTC)
+    assert _client(recorder).fetch_server_time() == datetime(2026, 11, 1, 12, 0, tzinfo=UTC)
     assert recorder.waits == [7]
     assert len(recorder.requests) == 2
 
@@ -68,13 +68,13 @@ def test_429_waits_as_long_as_retry_after_says() -> None:
 def test_retry_after_as_a_past_date_asks_for_no_wait() -> None:
     past = {"Retry-After": "Wed, 21 Oct 2015 07:28:00 GMT"}
     recorder = _Recorder(httpx2.Response(503, headers=past), _ok())
-    _client(recorder).server_time()
+    _client(recorder).fetch_server_time()
     assert recorder.waits == [0]
 
 
 def test_retry_after_that_is_no_number_or_date_keeps_the_usual_wait() -> None:
     recorder = _Recorder(httpx2.Response(503, headers={"Retry-After": "soon"}), _ok())
-    _client(recorder).server_time()
+    _client(recorder).fetch_server_time()
     assert recorder.waits == [1]
 
 
@@ -86,20 +86,20 @@ def test_unknown_error_of_oai_is_refused() -> None:
     )
     recorder = _Recorder(httpx2.Response(200, content=body))
     with pytest.raises(ValueError, match="badArgument"):
-        _client(recorder).records(THESIS_COLLECTION, None, None)
+        _client(recorder).fetch_records(THESIS_COLLECTION, None, None)
 
 
 def test_retry_after_longer_than_the_cap_is_unavailable_at_once() -> None:
     recorder = _Recorder(httpx2.Response(429, headers={"Retry-After": "3600"}), _ok())
     with pytest.raises(Unavailable, match="too long"):
-        _client(recorder).server_time()
+        _client(recorder).fetch_server_time()
     assert len(recorder.requests) == 1
 
 
 @pytest.mark.parametrize("status", [502, 503, 504])
 def test_passing_server_error_is_tried_again(status: int) -> None:
     recorder = _Recorder(httpx2.Response(status), _ok())
-    _client(recorder).server_time()
+    _client(recorder).fetch_server_time()
     assert recorder.waits == [1]
     assert len(recorder.requests) == 2
 
@@ -107,7 +107,7 @@ def test_passing_server_error_is_tried_again(status: int) -> None:
 def test_waits_grow_until_the_attempts_run_out() -> None:
     recorder = _Recorder(httpx2.Response(503))
     with pytest.raises(Unavailable, match="after 4 attempts"):
-        _client(recorder, attempts=4).server_time()
+        _client(recorder, attempts=4).fetch_server_time()
     assert recorder.waits == [1, 2, 4]
     assert len(recorder.requests) == 4
 
@@ -125,7 +125,7 @@ def test_waits_grow_until_the_attempts_run_out() -> None:
 )
 def test_failed_connection_is_tried_again(failure: Exception) -> None:
     recorder = _Recorder(failure, _ok())
-    _client(recorder).server_time()
+    _client(recorder).fetch_server_time()
     assert len(recorder.requests) == 2
 
 
@@ -136,21 +136,21 @@ def test_first_wait_longer_than_the_cap_is_refused() -> None:
 
 def test_cut_off_body_is_tried_again() -> None:
     recorder = _Recorder(httpx2.Response(200, content=_IDENTIFY[:60]), _ok())
-    _client(recorder).server_time()
+    _client(recorder).fetch_server_time()
     assert len(recorder.requests) == 2
 
 
 def test_server_error_500_is_unavailable_without_a_retry() -> None:
     recorder = _Recorder(httpx2.Response(500), _ok())
     with pytest.raises(Unavailable, match="HTTP 500"):
-        _client(recorder).server_time()
+        _client(recorder).fetch_server_time()
     assert len(recorder.requests) == 1
 
 
 def test_wrong_address_is_a_configuration_error() -> None:
     recorder = _Recorder(httpx2.Response(404))
     with pytest.raises(ConfigurationError, match="HTTP 404"):
-        _client(recorder).server_time()
+        _client(recorder).fetch_server_time()
 
 
 def test_stop_during_a_wait_ends_the_retries() -> None:
@@ -161,20 +161,20 @@ def test_stop_during_a_wait_ends_the_retries() -> None:
         wait=lambda _seconds: True,
     )
     with pytest.raises(Unavailable, match="stopped"):
-        client.server_time()
+        client.fetch_server_time()
     assert len(recorder.requests) == 1
 
 
 def test_requests_name_the_project() -> None:
     recorder = _Recorder(_ok())
-    _client(recorder).server_time()
+    _client(recorder).fetch_server_time()
     assert "cuni-theses-explorer" in recorder.requests[0].headers["User-Agent"]
 
 
 def test_thesis_sets_follow_the_pages_and_keep_the_thesis_collections() -> None:
     fake = FakeDspace(page_size=1)
     with DspaceClient(fake.config(), fake.transport()) as client:
-        assert client.thesis_sets() == (THESIS_COLLECTION, OLD_THESIS_COLLECTION)
+        assert client.fetch_thesis_sets() == (THESIS_COLLECTION, OLD_THESIS_COLLECTION)
     assert len(fake.requests) == 3
 
 
@@ -185,14 +185,14 @@ def test_one_collection_missing_from_dspace_is_a_configuration_error() -> None:
         DspaceClient(fake.config(thesis_collections=names), fake.transport()) as client,
         pytest.raises(ConfigurationError, match="no collection named Přejmenovaná sbírka"),
     ):
-        client.thesis_sets()
+        client.fetch_thesis_sets()
 
 
 def test_records_of_a_set_follow_the_tokens() -> None:
     fake = FakeDspace([fake_thesis(number) for number in range(1, 4)], page_size=2)
     with DspaceClient(fake.config(), fake.transport()) as client:
-        first = client.records(THESIS_COLLECTION, None, None)
-        second = client.records(THESIS_COLLECTION, None, first.token)
+        first = client.fetch_records(THESIS_COLLECTION, None, None)
+        second = client.fetch_records(THESIS_COLLECTION, None, first.token)
     assert [record.thesis_id for record in first.records] == ["fake-0001", "fake-0002"]
     assert [record.thesis_id for record in second.records] == ["fake-0003"]
     assert second.token is None
@@ -203,7 +203,7 @@ def test_records_ask_for_changes_since_a_time_without_an_upper_bound() -> None:
     fake = FakeDspace([fake_thesis(1)])
     since = START - timedelta(days=40)
     with DspaceClient(fake.config(), fake.transport()) as client:
-        client.records(THESIS_COLLECTION, since, None)
+        client.fetch_records(THESIS_COLLECTION, since, None)
     params = fake.requests[0].url.params
     assert params["from"] == "2026-09-22T12:00:00Z"
     assert "until" not in params
@@ -212,16 +212,16 @@ def test_records_ask_for_changes_since_a_time_without_an_upper_bound() -> None:
 def test_stale_record_is_left_out_of_the_page() -> None:
     fake = FakeDspace([replace(fake_thesis(1), stale_duplicate=True)])
     with DspaceClient(fake.config(), fake.transport()) as client:
-        page = client.records(THESIS_COLLECTION, None, None)
+        page = client.fetch_records(THESIS_COLLECTION, None, None)
     assert [record.first("dc.title") for record in page.records] == ["Syntetická práce číslo 1"]
 
 
 def test_refused_token_reads_the_set_again_once() -> None:
     fake = FakeDspace([fake_thesis(1)])
     with DspaceClient(fake.config(), fake.transport()) as client:
-        page = client.records(THESIS_COLLECTION, None, "xoai/broken")
+        page = client.fetch_records(THESIS_COLLECTION, None, "xoai/broken")
         with pytest.raises(Unavailable, match="refused the tokens"):
-            client.records(THESIS_COLLECTION, None, "xoai/broken")
+            client.fetch_records(THESIS_COLLECTION, None, "xoai/broken")
     assert [record.thesis_id for record in page.records] == ["fake-0001"]
     assert len(fake.requests) == 3
 
@@ -229,7 +229,7 @@ def test_refused_token_reads_the_set_again_once() -> None:
 def test_window_without_changes_gives_an_empty_page() -> None:
     fake = FakeDspace([fake_thesis(1)])
     with DspaceClient(fake.config(), fake.transport()) as client:
-        page = client.records(THESIS_COLLECTION, START + timedelta(days=1), None)
+        page = client.fetch_records(THESIS_COLLECTION, START + timedelta(days=1), None)
     assert page.records == ()
     assert page.token is None
 
@@ -240,7 +240,7 @@ def test_time_without_a_zone_is_refused() -> None:
         DspaceClient(fake.config(), fake.transport()) as client,
         pytest.raises(ValueError, match="zone"),
     ):
-        client.records(THESIS_COLLECTION, START.replace(tzinfo=None), None)
+        client.fetch_records(THESIS_COLLECTION, START.replace(tzinfo=None), None)
 
 
 def test_page_of_a_removed_thesis_is_missing() -> None:

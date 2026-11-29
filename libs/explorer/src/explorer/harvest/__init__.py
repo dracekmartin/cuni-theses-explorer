@@ -1,1 +1,1 @@
-"""Harvest of metadata and files from DSpace over OAI-PMH."""
+"""`explorer-batch sync` and `explorer-batch extract` read DSpace through this package."""
