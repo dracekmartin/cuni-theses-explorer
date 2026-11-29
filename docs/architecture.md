@@ -370,6 +370,12 @@ The package `explorer.search` holds the search core. Its modules on the critical
   a tie by the id of the chunk or the thesis, and refuses a chunk or a thesis that comes
   twice. A chunk records its source, `body` or `metadata`. A thesis keeps the chunks
   behind it, the best first.
+- `steps`: the interface `Step` and its kind `STEP` in the registry. A step names the steps
+  it reads and the index specs it searches. It also says what it ranks, given what its
+  inputs rank, so the loader can refuse a step that gets chunks where it needs theses.
+- `dense`: `source.dense.v1` returns the chunks nearest to the query in the current build of
+  an index spec, 200 by default as in experiment 05.
+- `aggregate`: `aggregate.best.v1` ranks each thesis by its best chunk.
 - `builds`: temporary interfaces of the index builds that the search reads, implemented
   only by the fake index in `explorer.testing.fake_index`. The search will read the builds
   from PostgreSQL through `explorer.indexes`, next to the dense index builder.

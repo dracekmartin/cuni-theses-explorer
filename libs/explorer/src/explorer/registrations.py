@@ -2,6 +2,8 @@
 
 from explorer.models.embedding import EMBEDDING
 from explorer.registry import Registry
+from explorer.search import aggregate, dense
+from explorer.search.steps import STEP
 from explorer.testing import fake_encoder
 
 
@@ -10,4 +12,6 @@ def builtin_registry() -> Registry:
     registry = Registry()
     registry.add(EMBEDDING, "embed.fake-hash.v1", fake_encoder.FACTORY)
     registry.add_entry_points(EMBEDDING)
+    registry.add(STEP, "source.dense.v1", dense.FACTORY)
+    registry.add(STEP, "aggregate.best.v1", aggregate.FACTORY)
     return registry
