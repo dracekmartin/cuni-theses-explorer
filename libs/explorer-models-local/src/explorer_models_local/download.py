@@ -1,7 +1,7 @@
-"""Download the models that the reference outputs name: `python -m explorer_models_local.download`.
+"""`python -m explorer_models_local.download` downloads the models named in the reference outputs.
 
-CI runs it before the tests marked model, so the time limit of a test does not include
-a download. A model that is in the cache of Hugging Face already only loads.
+CI runs it before the tests marked `model`, so the time limit of a test never includes
+a download. A model that is already in the cache of Hugging Face only loads.
 """
 
 import sys

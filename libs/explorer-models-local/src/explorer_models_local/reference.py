@@ -1,4 +1,4 @@
-"""The reference outputs of the encoders of this package, one JSON file per registered name.
+"""Reference outputs of the encoders in this package, one JSON file per registered name.
 
 This is the boundary module for the files in `reference_outputs/`: only it reads and writes
 them.
@@ -15,6 +15,7 @@ from explorer.models.embedding import EmbeddingProvider
 from explorer.models.reference import ReferenceOutputs, check_reference_outputs
 
 FOLDER = Path(str(files("explorer_models_local") / "reference_outputs"))
+"""The folder `reference_outputs/` of the package, in the source tree when installed editable."""
 
 
 class StoredReference(ReferenceOutputs):
@@ -30,7 +31,12 @@ def stored_names() -> tuple[str, ...]:
 
 
 def read_reference(name: str, folder: Path | None = None) -> StoredReference:
-    """Return the stored reference outputs of an encoder, from the package unless told otherwise."""
+    """Return the reference outputs stored for the encoder `name`, in `folder` or in `FOLDER`.
+
+    Raises:
+        ConfigurationError: The file cannot be read, is not a JSON object, or does not fit
+            `StoredReference`.
+    """
     path = (folder or FOLDER) / f"{name}.json"
     try:
         content: object = json.loads(path.read_text(encoding="utf-8"))
@@ -43,7 +49,7 @@ def read_reference(name: str, folder: Path | None = None) -> StoredReference:
 
 
 def write_reference(name: str, reference: StoredReference, folder: Path | None = None) -> Path:
-    """Store the reference outputs of an encoder and return the path of the file."""
+    """Write `reference` to `<name>.json` in `folder` or in `FOLDER` and return its path."""
     path = (folder or FOLDER) / f"{name}.json"
     # One vector per line keeps a refresh readable in a diff.
     lines = [
@@ -66,7 +72,12 @@ def write_reference(name: str, reference: StoredReference, folder: Path | None =
 def check_stored_reference(
     encoder: EmbeddingProvider, name: str, model: str, revision: str
 ) -> None:
-    """Raise ConfigurationError when the encoder misses its stored reference outputs."""
+    """Raise `ConfigurationError` when `encoder` no longer matches the file of `name`.
+
+    It fails when the file is missing or invalid, names another model than `model` at
+    `revision`, or `encoder` no longer gives its outputs. The comparison of `model` and
+    `revision` fails a new revision before a refresh, even when its vectors still match.
+    """
     stored = read_reference(name)
     source = f"reference outputs of {name}"
     if (stored.model, stored.revision) != (model, revision):

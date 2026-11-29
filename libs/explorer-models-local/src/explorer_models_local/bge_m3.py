@@ -1,4 +1,4 @@
-"""BGE-M3 as an encoder in the process, set up like the setup bge-m3-semantic of experiment 05.
+"""BGE-M3 as an encoder inside the program, set up like bge-m3-semantic of experiment 05.
 
 The registry imports this module to check parameters, so the module imports torch only when
 a model loads.
@@ -26,26 +26,29 @@ MODEL = "BAAI/bge-m3"
 # The revision that experiment 05 downloaded. Another revision gets a new name.
 REVISION = "5617a9f61b028005a4858fdac845db406aefb181"
 DIMENSION = 1024
-# Longer texts are cut. The model accepts 8192 tokens, experiment 05 used 512.
+# Tokens of a text that the model reads, the rest is cut. It accepts 8192, experiment 05 used 512.
 MAX_TOKENS = 512
 _BATCH_SIZE = 32
 
 
 class BgeM3Params(ConfigModel):
-    """Parameters of BGE-M3. The device comes from the deployment, not from an index spec."""
+    """Holds the parameters of the BGE-M3 adapter, of which there is only `device`.
+
+    `EncoderCache` sets `device` from the deployment and refuses an index spec that names it.
+    """
 
     device: Device = "cpu"
 
 
 class BgeM3Encoder:
-    """Embeds queries and chunks alike, without prefixes, normalized to length 1."""
+    """Embeds queries and chunks alike, without prefixes, into vectors of norm 1."""
 
     def __init__(self, model: "SentenceTransformer") -> None:
         self._model = model
 
     @property
     def dimension(self) -> int:
-        """Return the length of every vector."""
+        """Return the number of components of every vector, 1024."""
         return DIMENSION
 
     def embed_queries(self, texts: Sequence[str]) -> Vectors:
@@ -64,7 +67,13 @@ class BgeM3Encoder:
 
 @cache
 def load_model(device: Device) -> "SentenceTransformer":
-    """Return BGE-M3 on the device, loaded once per process."""
+    """Return BGE-M3 on `device`, loaded once per process.
+
+    Raises:
+        ConfigurationError: torch is not installed, or `device` is `cuda` and torch finds
+            no GPU.
+        Unavailable: Neither the cache of Hugging Face nor the network gives the model.
+    """
     try:
         import torch
         from sentence_transformers import SentenceTransformer
@@ -85,13 +94,20 @@ def load_model(device: Device) -> "SentenceTransformer":
         # Neither the cache of Hugging Face has the model nor the network answered.
         raise Unavailable(f"cannot load {MODEL} at {REVISION}: {err}") from err
     model.max_seq_length = MAX_TOKENS
-    # Each full collection scanned the 450,000 objects of the model, 0.2 s every time.
+    # Without it, each full garbage collection scanned the model's 450,000 objects, 0.2 s each.
     gc.freeze()
     return model
 
 
 def build(params: BgeM3Params) -> BgeM3Encoder:
-    """Return the encoder after it has given its reference outputs."""
+    """Return the encoder on the device of `params`, after a check of its reference outputs.
+
+    Raises:
+        ConfigurationError: torch is missing, `device` is `cuda` and torch finds no GPU, the
+            stored reference outputs are missing or name another model or revision, or the
+            encoder no longer gives them.
+        Unavailable: `load_model` cannot get the model.
+    """
     encoder = BgeM3Encoder(load_model(params.device))
     check_stored_reference(encoder, NAME, MODEL, REVISION)
     return encoder

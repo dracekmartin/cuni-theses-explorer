@@ -1,8 +1,7 @@
-"""Compute the reference outputs of BGE-M3 again on the CPU.
+"""`python -m explorer_models_local.refresh` computes the reference outputs of BGE-M3 again.
 
-Run `python -m explorer_models_local.refresh` only after a deliberate change of the model,
-its revision or the libraries that run it, and build the index builds with the old vectors
-again.
+Run it only after a deliberate change of the model, its revision or the libraries that run
+it. Every index build made with the old vectors then has to be built again.
 """
 
 import sys
@@ -14,7 +13,7 @@ from explorer_models_local.reference import FOLDER, StoredReference, write_refer
 
 
 def refresh(folder: Path = FOLDER) -> Path:
-    """Store new reference outputs of BGE-M3 and return the path of the file."""
+    """Write new reference outputs of BGE-M3, computed on the CPU, and return the path."""
     outputs = compute_reference_outputs(bge_m3.BgeM3Encoder(bge_m3.load_model("cpu")))
     reference = StoredReference(
         model=bge_m3.MODEL, revision=bge_m3.REVISION, outputs=outputs.outputs
