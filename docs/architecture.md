@@ -1117,12 +1117,12 @@ any error. Reference outputs catch that
 - A model in the process computes on the CPU or with CUDA, as `device` in the section
   `[models]` of the deployment configuration says. `EncoderCache` in
   `explorer.models.embedding` builds each encoder once and adds the device to the parameters
-  of every encoder that runs a model, so one index spec serves a build on the GPU and the API
-  on the CPU. BGE-M3
-  computes in float16 with CUDA, like experiment 05, and in float32 on the CPU, and the
-  adapter normalizes the vectors in float32. On the notebook the two differ by at most
-  0.00035 in a component, a cosine of 0.999999. A model that neither the cache of Hugging
-  Face nor the network gives raises `Unavailable`, so the program exits with 75.
+  of every encoder that runs a model, so a build on the GPU and the API on the CPU use the
+  same index spec. BGE-M3 computes in float16 with CUDA, like experiment 05, and in float32
+  on the CPU, and the adapter normalizes the vectors in float32. On the notebook the two
+  differ by at most 0.00035 in a component, a cosine of 0.999999. A model that neither the
+  cache of Hugging Face nor the network gives raises `Unavailable`, so the program exits
+  with 75.
 
 ## 8. Variability
 

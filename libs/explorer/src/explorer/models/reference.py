@@ -2,8 +2,8 @@
 
 A program compares the vectors of its encoder with stored ones when it starts, and the
 manifest of an index build keeps those of the encoder that built it. A model that computes
-differently after an upgrade of a library thus fails a check, instead of giving query vectors
-that quietly stop matching an index.
+differently after an upgrade of a library therefore fails a check, instead of giving query
+vectors that quietly stop matching an index.
 """
 
 from collections.abc import Sequence
@@ -17,12 +17,17 @@ from explorer.domain import ConfigurationError
 from explorer.models.embedding import EmbeddingProvider, Vectors
 
 SAME = 0.999
-"""The lowest cosine of a vector and its reference, just below the difference of CPU and GPU."""
+"""The lowest cosine between a vector and its reference that `check_reference_outputs` accepts.
 
-# Rounded in the stored form, which moves a cosine by far less than the threshold.
+On the notebook, the vectors that BGE-M3 gives one text on the GPU and on the CPU have
+a cosine of 0.999999, so one set of reference outputs fits both devices.
+"""
+
+# Decimals of a stored vector. The rounding moves a cosine by far less than `SAME` allows.
 _DECIMALS = 6
 
 type TextKind = Literal["query", "chunk"]
+"""Whether a reference text is embedded as a query or as a chunk."""
 
 
 class ReferenceOutput(ConfigModel):
@@ -30,7 +35,7 @@ class ReferenceOutput(ConfigModel):
 
     kind: TextKind
     text: str
-    # A NaN would pass every later check, so a stored vector has finite numbers only.
+    # A NaN or an infinity would fail every check, so a reference refuses it when computed or read.
     vector: tuple[FiniteFloat, ...] = Field(min_length=1)
 
 
@@ -102,7 +107,10 @@ REFERENCE_TEXTS: tuple[tuple[TextKind, str], ...] = (
 def compute_reference_outputs(
     provider: EmbeddingProvider, texts: Sequence[tuple[TextKind, str]] = REFERENCE_TEXTS
 ) -> ReferenceOutputs:
-    """Return the vectors that the encoder gives to the texts, each as a query or a chunk."""
+    """Return the vectors that `provider` gives to `texts`, rounded for storage.
+
+    Each text is embedded as a query or as a chunk, as its `TextKind` says.
+    """
     vectors = _embed(provider, [kind for kind, _ in texts], [text for _, text in texts])
     return ReferenceOutputs(
         outputs=tuple(
@@ -119,7 +127,14 @@ def compute_reference_outputs(
 def check_reference_outputs(
     provider: EmbeddingProvider, expected: ReferenceOutputs, source: str
 ) -> None:
-    """Raise ConfigurationError when the encoder gives other vectors than the expected ones."""
+    """Raise `ConfigurationError` when `provider` no longer gives the vectors in `expected`.
+
+    A vector differs when its cosine with the stored one is below `SAME`.
+
+    Raises:
+        ConfigurationError: The dimensions differ, or a vector differs. The message starts
+            with `source`, and for vectors it names their positions and cosines.
+    """
     outputs = expected.outputs
     dimensions = {len(output.vector) for output in outputs}
     if dimensions != {provider.dimension}:
