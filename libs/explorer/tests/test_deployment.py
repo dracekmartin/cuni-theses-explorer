@@ -4,6 +4,7 @@ import pytest
 
 from explorer.deployment import load_deployment, read_secrets, relative_path
 from explorer.domain import ConfigurationError
+from explorer.texts.chunking import load_chunking
 
 _MARKER = "zz-marker-value-zz"
 _CONFIG = '[database]\nhost = "db"\nname = "explorer"\nuser = "explorer"\n'
@@ -93,3 +94,7 @@ def test_configuration_of_the_repository_names_existing_files() -> None:
     assert scope is not None
     assert relative_path(config, {}, scope).is_file()
     assert deployment.config.files is not None
+    names = [
+        load_chunking(relative_path(config, {}, path)).name for path in deployment.config.chunkings
+    ]
+    assert names == ["sentences_1000"]

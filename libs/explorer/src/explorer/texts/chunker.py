@@ -1,0 +1,164 @@
+"""The chunker, the only writer of the schema `chunks_<chunking>` of each chunking.
+
+The schema holds exactly the chunks of the stored texts that the catalog lists. The chunker
+deletes the chunks of a version that is gone, of a text that is no longer public or of
+a thesis outside the scope, and splits a listed text without chunks. One version is one
+unit of work: the chunker writes its chunks and its row in `versions` in one transaction.
+"""
+
+import logging
+from collections import Counter
+from collections.abc import Callable, Sequence
+
+from psycopg import Connection, sql
+from psycopg.rows import TupleRow
+from psycopg.types.json import Jsonb
+
+from explorer.db.connection import passing_failures
+from explorer.domain import BodyText, ConfigurationError, ThesisId, Version
+from explorer.texts.chunking import ChunkingConfig, detect_language, split_text
+from explorer.texts.storage import TextStorage
+
+_logger = logging.getLogger(__name__)
+_BODY = "body"
+
+
+def schema(chunking: ChunkingConfig) -> str:
+    """Return the name of the schema of a chunking."""
+    return f"chunks_{chunking.name}"
+
+
+def chunk_texts(
+    connection: Connection[TupleRow],
+    chunking: ChunkingConfig,
+    storage: TextStorage,
+    texts: Sequence[BodyText],
+    stopping: Callable[[], bool],
+    counts: Counter[str],
+) -> bool:
+    """Bring the chunks of a chunking in step with the stored texts. Return False when stopped.
+
+    Only the chunks of versions that the catalog does not list leave. A listed text that
+    the storage lacks keeps its chunks, or gets none yet, so a missing file never costs the
+    index builds their entries. A chunking whose settings changed since its schema was
+    made raises ConfigurationError, because its old chunks would mix with new ones.
+    """
+    with passing_failures(connection, "the chunker lost the database"):
+        _prepare(connection, chunking)
+        # An empty list means a catalog before its first synchronization.
+        if not texts:
+            _logger.warning("the catalog lists no text, no chunk is deleted")
+            return True
+        listed = {(text.thesis_id, text.version): text for text in texts}
+        rows = connection.execute(
+            sql.SQL("SELECT thesis_id, version FROM {}.versions").format(
+                sql.Identifier(schema(chunking))
+            )
+        ).fetchall()
+        chunked = {(ThesisId(thesis_id), Version(version)) for thesis_id, version in rows}
+        for thesis_id, version in sorted(chunked - listed.keys()):
+            if stopping():
+                return False
+            _delete(connection, chunking, thesis_id, version)
+            counts["versions_deleted"] += 1
+        for key in sorted(listed.keys() - chunked):
+            if stopping():
+                return False
+            # Not extracted yet, or deleted by a run of extract at the same time.
+            content = storage.read(*key)
+            if content is None:
+                continue
+            counts["chunks"] += _chunk(connection, chunking, listed[key], content)
+            counts["versions_chunked"] += 1
+    return True
+
+
+def _prepare(connection: Connection[TupleRow], chunking: ChunkingConfig) -> None:
+    name = sql.Identifier(schema(chunking))
+    settings = chunking.model_dump(mode="json")
+    with connection.transaction():
+        connection.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(name))
+        connection.execute(
+            sql.SQL(
+                "CREATE TABLE IF NOT EXISTS {}.settings ("
+                " only_row boolean PRIMARY KEY DEFAULT true CHECK (only_row),"
+                " chunking jsonb NOT NULL)"
+            ).format(name)
+        )
+        connection.execute(
+            sql.SQL(
+                "CREATE TABLE IF NOT EXISTS {}.versions ("
+                " thesis_id text NOT NULL, version integer NOT NULL, chunks integer NOT NULL,"
+                " chunked_at timestamptz NOT NULL DEFAULT now(),"
+                " PRIMARY KEY (thesis_id, version))"
+            ).format(name)
+        )
+        connection.execute(
+            sql.SQL(
+                "CREATE TABLE IF NOT EXISTS {}.chunks ("
+                " id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,"
+                " thesis_id text NOT NULL, version integer NOT NULL,"
+                " source text NOT NULL CHECK (source IN ('body')),"
+                " position integer NOT NULL, language text, text text NOT NULL,"
+                " FOREIGN KEY (thesis_id, version) REFERENCES {}.versions ON DELETE CASCADE,"
+                " UNIQUE (thesis_id, version, source, position))"
+            ).format(name, name)
+        )
+        stored = connection.execute(
+            sql.SQL("SELECT chunking FROM {}.settings").format(name)
+        ).fetchone()
+        if stored is None:
+            connection.execute(
+                sql.SQL("INSERT INTO {}.settings (chunking) VALUES (%s)").format(name),
+                (Jsonb(settings),),
+            )
+        elif stored[0] != settings:
+            raise ConfigurationError(
+                f"chunking {chunking.name} differs from its chunks, give it a new name"
+            )
+
+
+def _delete(
+    connection: Connection[TupleRow], chunking: ChunkingConfig, thesis_id: str, version: int
+) -> None:
+    connection.execute(
+        sql.SQL("DELETE FROM {}.versions WHERE thesis_id = %s AND version = %s").format(
+            sql.Identifier(schema(chunking))
+        ),
+        (thesis_id, version),
+    )
+    _logger.debug("deleted the chunks of %s %d", thesis_id, version)
+
+
+def _chunk(
+    connection: Connection[TupleRow], chunking: ChunkingConfig, text: BodyText, content: str
+) -> int:
+    pieces = split_text(content, chunking.max_chars)
+    name = sql.Identifier(schema(chunking))
+    with connection.transaction():
+        connection.execute(
+            sql.SQL(
+                "INSERT INTO {}.versions (thesis_id, version, chunks) VALUES (%s, %s, %s)"
+            ).format(name),
+            (text.thesis_id, text.version, len(pieces)),
+        )
+        with connection.cursor() as cursor:
+            cursor.executemany(
+                sql.SQL(
+                    "INSERT INTO {}.chunks (thesis_id, version, source, position, language, text)"
+                    " VALUES (%s, %s, %s, %s, %s, %s)"
+                ).format(name),
+                [
+                    (
+                        text.thesis_id,
+                        text.version,
+                        _BODY,
+                        position,
+                        detect_language(piece, chunking.languages),
+                        piece,
+                    )
+                    for position, piece in enumerate(pieces)
+                ],
+            )
+    _logger.debug("thesis %s %d has %d chunks", text.thesis_id, text.version, len(pieces))
+    return len(pieces)

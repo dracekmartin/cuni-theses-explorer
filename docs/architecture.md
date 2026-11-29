@@ -512,6 +512,15 @@ catalog and deletes the texts that the catalog no longer lists. DSpace UK sends 
 of a file in OAI on to its form with `/handle/`, and a locked file ends on the HTML page
 of the login.
 
+A chunking is a file in `config/chunkings/` with its name, its limit of characters and its
+languages. The chunker makes the schema of a chunking with the tables `versions` and
+`chunks` and keeps the settings of the chunking there, so a changed chunking needs a new
+name. The first chunking, `sentences_1000`, splits texts as the setup bge-m3-semantic of
+experiment 05: at whitespace after a full stop, an exclamation mark or a question mark,
+with sentences joined up to 1,000 characters and a longer sentence cut at the limit. The
+language of a chunk comes from simplemma: Czech, Slovak or English, when that language
+covers at least half of the words and more than any other language, otherwise none.
+
 #### Index builds
 
 An index spec says what an index is built from: a chunking and an encoder (model,

@@ -5,6 +5,7 @@
 # and indexes, the catalog holds every thesis. The texts lie in data/, outside git.
 scope = "../../eval/v1/corpus.txt"
 files = "../../data/explorer"
+chunkings = ["../chunkings/sentences_1000.toml"]
 
 [database]
 host = "127.0.0.1"

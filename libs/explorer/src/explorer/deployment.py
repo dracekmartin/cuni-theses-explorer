@@ -40,6 +40,8 @@ class DeploymentConfig(ConfigModel):
     scope: Path | None = None
     # The folder of the file storage, which holds the texts of theses.
     files: Path | None = None
+    # The files of the chunkings that `explorer-batch chunk` fills.
+    chunkings: tuple[Path, ...] = ()
     models: ModelsConfig = ModelsConfig()
 
 

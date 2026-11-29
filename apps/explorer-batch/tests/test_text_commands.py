@@ -6,16 +6,18 @@ import pytest
 from explorer.db.connection import DatabaseConfig, connect
 from explorer.testing.database import TEST_PASSWORD
 from explorer.testing.fake_dspace import FakeDspace, fake_thesis, serve
-from explorer.texts.storage import TextStorage
 from explorer_batch.cli import EXIT_CONFIGURATION, main
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures("clean_environment")]
 
+_CHUNKING = 'name = "test"\nmax_chars = 100\nlanguages = ["cs", "en"]\n'
+
 
 def _config(tmp_path: Path, database: DatabaseConfig, dspace: str, *, files: bool = True) -> Path:
+    (tmp_path / "test.toml").write_text(_CHUNKING, encoding="utf-8")
     path = tmp_path / "deployment.toml"
     path.write_text(
-        ('files = "files"\n' if files else "") + "[database]\n"
+        ('files = "files"\nchunkings = ["test.toml"]\n' if files else "") + "[database]\n"
         f'host = "{database.host}"\nport = {database.port}\n'
         f'name = "{database.name}"\nuser = "{database.user}"\n'
         f'[dspace]\nurl = "{dspace}"\nrequests_per_second = 100\n',
@@ -32,7 +34,7 @@ def _run(monkeypatch: pytest.MonkeyPatch, config: Path, *args: str) -> object:
     return caught.value.code
 
 
-def test_sync_and_extract_store_the_texts(
+def test_sync_extract_and_chunk_fill_the_chunks(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, database: DatabaseConfig
 ) -> None:
     fake = FakeDspace([fake_thesis(number) for number in range(1, 4)])
@@ -40,25 +42,27 @@ def test_sync_and_extract_store_the_texts(
         config = _config(tmp_path, database, url)
         assert _run(monkeypatch, config, "sync") == 0
         assert _run(monkeypatch, config, "extract") == 0
+    assert _run(monkeypatch, config, "chunk") == 0
     with connect(database, TEST_PASSWORD) as connection:
         runs = connection.execute("SELECT command, outcome FROM catalog.runs ORDER BY id")
-        assert runs.fetchall() == [("sync", "done"), ("extract", "done")]
-    storage = TextStorage(tmp_path / "files")
-    stored = sorted(storage.stored())
-    assert [thesis_id for thesis_id, _ in stored] == [
-        f"fake-{number:04d}" for number in range(1, 4)
-    ]
-    assert [storage.read(*key) for key in stored] == [
-        f"Text syntetické práce číslo {number}. Druhá věta textu." for number in range(1, 4)
+        assert runs.fetchall() == [("sync", "done"), ("extract", "done"), ("chunk", "done")]
+        chunks = connection.execute(
+            "SELECT thesis_id, text FROM chunks_test.chunks WHERE position = 0 ORDER BY thesis_id"
+        ).fetchall()
+    assert chunks == [
+        (f"fake-{number:04d}", f"Text syntetické práce číslo {number}. Druhá věta textu.")
+        for number in range(1, 4)
     ]
 
 
-def test_extract_without_its_configuration_exits_with_78(
+@pytest.mark.parametrize("command", ["extract", "chunk"])
+def test_command_without_its_configuration_exits_with_78(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     database: DatabaseConfig,
     capsys: pytest.CaptureFixture[str],
+    command: str,
 ) -> None:
     config = _config(tmp_path, database, "http://127.0.0.1:1", files=False)
-    assert _run(monkeypatch, config, "extract") == EXIT_CONFIGURATION
+    assert _run(monkeypatch, config, command) == EXIT_CONFIGURATION
     assert "names no folder in files" in capsys.readouterr().err

@@ -18,6 +18,8 @@ from explorer.db.migrations import migrate
 from explorer.deployment import Deployment, LoggingConfig, load_deployment, relative_path
 from explorer.domain import ConfigurationError, ThesisId, Unavailable
 from explorer.harvest.dspace import DspaceClient
+from explorer.texts.chunker import chunk_texts
+from explorer.texts.chunking import load_chunking
 from explorer.texts.extractor import extract_texts
 from explorer.texts.storage import TextStorage
 from explorer_batch.batch import EXIT_CONFIGURATION, EXIT_LATER, batch_run
@@ -113,6 +115,27 @@ def extract(ctx: typer.Context) -> None:
     ):
         texts = body_texts(run.connection, scope)
         run.finished = extract_texts(client, storage, texts, run.stop.is_set, run.counts)
+
+
+@app.command("chunk")
+def chunk(ctx: typer.Context) -> None:
+    """Split the stored texts into the chunks of every chunking of the deployment."""
+    deployment = _start_command(ctx)
+    scope = _scope(ctx, deployment)
+    storage = TextStorage(_files(ctx, deployment))
+    option = _options(ctx).config
+    chunkings = [
+        load_chunking(relative_path(option, os.environ, path))
+        for path in deployment.config.chunkings
+    ]
+    if not chunkings:
+        raise ConfigurationError("the deployment names no chunking in chunkings")
+    with batch_run(deployment, "chunk") as run:
+        texts = body_texts(run.connection, scope)
+        run.finished = all(
+            chunk_texts(run.connection, chunking, storage, texts, run.stop.is_set, run.counts)
+            for chunking in chunkings
+        )
 
 
 def main() -> None:
