@@ -11,13 +11,13 @@ class ConfigurationError(ExplorerError):
     """A setup, an index spec or the deployment configuration is invalid."""
 
 
-class InvalidRequest(ExplorerError):  # noqa: N818
+class InvalidRequest(ExplorerError):
     """The input of a user is wrong."""
 
 
-class NotFound(ExplorerError):  # noqa: N818
+class NotFound(ExplorerError):
     """An unknown thesis or setup."""
 
 
-class Unavailable(ExplorerError):  # noqa: N818
+class Unavailable(ExplorerError):
     """A service did not answer, also after the retries, so a later run can succeed."""

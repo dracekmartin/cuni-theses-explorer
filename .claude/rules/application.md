@@ -61,8 +61,9 @@ Claude Code loads this file when it works on a file there (decision 0026).
   fingerprint, chunking, metrics) also gets a property test with Hypothesis. The contract
   suite of each interface checks what every searcher, step, index builder or model adapter
   promises. It finds the classes in the registry, so a new class changes no existing
-  test. Every batch command has a test that stops it, runs it again and compares the
-  result with a run that was not stopped (decision 0019).
+  test. Every command that works in units of work has a test that stops it, runs it again
+  and compares the result with a run that was not stopped, and the first such command of
+  a program also gets a test with a real SIGTERM (decisions 0019 and 0027).
 - **External services in tests:** an HTTP adapter creates its client itself, with its
   timeouts, and takes only a transport from its caller. Its tests pass `MockTransport`
   with responses written by hand, never copied from DSpace or e-INFRA. A test that calls

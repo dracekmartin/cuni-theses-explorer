@@ -1,7 +1,8 @@
 # 0012: Code style
 
 Date: 2026-11-03. Status: accepted. Since decision 0023, ruff is pinned only in
-`uv.lock`.
+`uv.lock`. Since decision 0027 the rule N818 is off, so exceptions are named for what
+happened.
 
 ## Context
 
