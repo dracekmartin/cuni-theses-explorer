@@ -1,0 +1,13 @@
+# bge-m3-semantic of experiment 05: the 200 body chunks nearest to the query, each thesis
+# ranked by its best chunk.
+name = "bge-m3-dense"
+output = "theses"
+
+[steps.chunks]
+type = "source.dense.v1"
+index = "chunks-1000.bge-m3"
+depth = 200
+
+[steps.theses]
+type = "aggregate.best.v1"
+input = "chunks"

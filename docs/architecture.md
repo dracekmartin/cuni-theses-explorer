@@ -382,6 +382,15 @@ The package `explorer.search` holds the search core. Its modules on the critical
   `[[steps]]`, an unknown type of a step, a step that reads a missing step or itself, a step
   outside the tree of the output, a step that cannot read the unit of its inputs, and an
   output that ranks chunks.
+- `setups`: the setup loader. It builds the searcher, which takes the build that serves each
+  of its index specs once, when it loads. A newer build reaches it when the setup loads
+  again, under a new fingerprint. The loader takes the encoder of each index from the index
+  and builds it through `EncoderCache`, so setups that share a model load it once. The
+  fingerprint is the first 16 hexadecimal digits of SHA-256 over the settings with their
+  defaults and the build and snapshot of each index spec. The name of the setup stays out,
+  so a renamed setup keeps its fingerprint. The fake index has no manifest, so the loader
+  does not compare reference outputs yet (section 7.8). That check comes with reading the
+  real index builds.
 - `builds`: temporary interfaces of the index builds that the search reads, implemented
   only by the fake index in `explorer.testing.fake_index`. The search will read the builds
   from PostgreSQL through `explorer.indexes`, next to the dense index builder.
@@ -1091,9 +1100,10 @@ any error. Reference outputs catch that
   with the old vectors are then built again. `python -m explorer_models_local.download`
   downloads the models that the files name.
 - A model in the process computes on the CPU or with CUDA, as `device` in the section
-  `[models]` of the deployment configuration says. `create_embedding` in
-  `explorer.models.embedding` adds the device to the parameters of every registration that
-  needs a model, so one index spec serves a build on the GPU and the API on the CPU. BGE-M3
+  `[models]` of the deployment configuration says. `EncoderCache` in
+  `explorer.models.embedding` builds each encoder once and adds the device to the parameters
+  of every encoder that runs a model, so one index spec serves a build on the GPU and the API
+  on the CPU. BGE-M3
   computes in float16 with CUDA, like experiment 05, and in float32 on the CPU, and the
   adapter normalizes the vectors in float32. On the notebook the two differ by at most
   0.00035 in a component, a cosine of 0.999999. A model that neither the cache of Hugging

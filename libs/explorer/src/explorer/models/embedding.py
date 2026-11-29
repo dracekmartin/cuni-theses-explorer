@@ -9,7 +9,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from explorer.domain import ConfigurationError
-from explorer.registry import Kind, Need, Registration
+from explorer.registry import Kind, Need, Registry
 
 type Vectors = NDArray[np.float32]
 """One row per text, each of length 1."""
@@ -72,21 +72,30 @@ class EmbeddingProvider(Protocol):
 EMBEDDING = Kind[EmbeddingProvider]("embedding")
 
 
-def create_embedding(
-    registration: Registration[EmbeddingProvider],
-    params: Mapping[str, object],
-    source: str,
-    device: Device,
-) -> EmbeddingProvider:
-    """Return the encoder of a registration, with the device of the deployment if it has a model.
+class EncoderCache:
+    """Builds each encoder once, on the device of the deployment, so its users share one model."""
 
-    The same index spec serves the GPU of a build and the CPU of the API, so the device is not
-    one of its parameters.
-    """
-    if "device" in params:
-        raise ConfigurationError(f"{source}: the device comes from the deployment configuration")
-    # The loaded factory, not the registration, because the registry gives every entry point
-    # the need of a model before it imports one.
-    factory = registration.load()
-    given = {**params, "device": device} if Need.MODEL in factory.needs else params
-    return factory.create(given, source)
+    def __init__(self, registry: Registry, device: Device) -> None:
+        self._registry = registry
+        self._device: Device = device
+        self._built: dict[str, EmbeddingProvider] = {}
+
+    def get(self, encoder: EncoderSpec) -> EmbeddingProvider:
+        """Return the encoder, built on first use, with the device if it runs a model."""
+        if "device" in encoder.params:
+            raise ConfigurationError(
+                f"{encoder.name}: the device comes from the deployment configuration"
+            )
+        # The loaded factory, not the registration, because the registry gives every entry point
+        # the need of a model before it imports one.
+        factory = self._registry.get(EMBEDDING, encoder.name).load()
+        params = encoder.params
+        if Need.MODEL in factory.needs:
+            params = {**params, "device": self._device}
+        # Keyed by the parameters with their defaults, so a spec that writes a default out and
+        # one that leaves it out share the encoder.
+        checked = factory.check(params, encoder.name).model_dump(mode="json")
+        key = EncoderSpec(encoder.name, checked).key
+        if key not in self._built:
+            self._built[key] = factory.create(params, encoder.name)
+        return self._built[key]

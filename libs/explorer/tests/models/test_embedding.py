@@ -9,15 +9,19 @@ from explorer.models.embedding import (
     EMBEDDING,
     Device,
     EmbeddingProvider,
+    EncoderCache,
     EncoderSpec,
     Vectors,
-    create_embedding,
 )
-from explorer.registry import Factory, Need, Registration, Registry
+from explorer.registry import Factory, Kind, Need, Registration, Registry
 
 
 class _Params(ConfigModel):
     device: Device = "cpu"
+
+
+class _Sized(ConfigModel):
+    dimension: int = 2
 
 
 class _DeviceEncoder:
@@ -46,6 +50,9 @@ def _registry() -> Registry:
         "embed.plain.v1",
         Factory(ConfigModel, lambda _: _DeviceEncoder(_Params()), ConfigModel()),
     )
+    registry.add(
+        EMBEDDING, "embed.sized.v1", Factory(_Sized, lambda _: _DeviceEncoder(_Params()), _Sized())
+    )
     return registry
 
 
@@ -55,23 +62,43 @@ def _device(provider: EmbeddingProvider) -> str:
 
 
 def test_model_in_the_process_gets_the_device_of_the_deployment() -> None:
-    registration = _registry().get(EMBEDDING, "embed.model.v1")
-    assert _device(create_embedding(registration, {}, "test", "cuda")) == "cuda"
+    cache = EncoderCache(_registry(), "cuda")
+    assert _device(cache.get(EncoderSpec("embed.model.v1"))) == "cuda"
 
 
 def test_part_without_a_model_gets_no_device() -> None:
-    registration = _registry().get(EMBEDDING, "embed.plain.v1")
+    cache = EncoderCache(_registry(), "cuda")
     # ConfigModel forbids unknown keys, so a device in its parameters would fail here.
-    assert _device(create_embedding(registration, {}, "test", "cuda")) == "cpu"
+    assert _device(cache.get(EncoderSpec("embed.plain.v1"))) == "cpu"
 
 
-def test_entry_point_whose_factory_needs_no_model_gets_no_device() -> None:
+def test_entry_point_whose_factory_needs_no_model_gets_no_device(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     # The registry promises a model for every entry point before it imports the factory.
     plain = Factory(ConfigModel, lambda _: _DeviceEncoder(_Params()), ConfigModel())
     registration = Registration(
         EMBEDDING, "embed.plain.v1", frozenset({Need.MODEL}), fake=False, load=lambda: plain
     )
-    assert _device(create_embedding(registration, {}, "test", "cuda")) == "cpu"
+
+    def promised(_kind: Kind[EmbeddingProvider], _name: str) -> Registration[EmbeddingProvider]:
+        return registration
+
+    registry = _registry()
+    monkeypatch.setattr(registry, "get", promised)
+    assert _device(EncoderCache(registry, "cuda").get(EncoderSpec("embed.plain.v1"))) == "cpu"
+
+
+def test_encoder_is_built_once() -> None:
+    cache = EncoderCache(_registry(), "cuda")
+    assert cache.get(EncoderSpec("embed.model.v1")) is cache.get(EncoderSpec("embed.model.v1"))
+
+
+def test_encoder_with_a_default_written_out_is_the_same_encoder() -> None:
+    cache = EncoderCache(_registry(), "cpu")
+    plain = cache.get(EncoderSpec("embed.sized.v1"))
+    assert cache.get(EncoderSpec("embed.sized.v1", {"dimension": 2})) is plain
+    assert cache.get(EncoderSpec("embed.sized.v1", {"dimension": 4})) is not plain
 
 
 def test_encoders_with_the_same_parameters_in_another_order_share_a_key() -> None:
@@ -98,7 +125,7 @@ def test_equal_specs_have_one_hash() -> None:
     assert first != EncoderSpec("embed.model.v1", {"dimension": 16})
 
 
-def test_device_in_an_index_spec_is_a_configuration_error() -> None:
-    registration = _registry().get(EMBEDDING, "embed.model.v1")
+def test_device_in_the_parameters_of_an_encoder_is_a_configuration_error() -> None:
+    cache = EncoderCache(_registry(), "cuda")
     with pytest.raises(ConfigurationError, match="device comes from the deployment"):
-        create_embedding(registration, {"device": "cpu"}, "test", "cuda")
+        cache.get(EncoderSpec("embed.model.v1", {"device": "cpu"}))
