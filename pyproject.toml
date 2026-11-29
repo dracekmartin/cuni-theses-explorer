@@ -44,10 +44,13 @@ select = [
     "G",     # formatting of log messages
     "TID251", # banned functions, see banned-api below
 ]
-# The class docstring covers __init__, and magic methods need none. A message written
-# where the exception is raised reads better than one moved into its class. Exceptions are
-# named for what happened, such as NotFound, without the suffix Error.
-ignore = ["D105", "D107", "TRY003", "N818"]
+# The docstring of a class describes its __init__, and magic methods need none. A required
+# docstring of a public method often only repeated its name, so a method has one only where
+# it says more than its name and types, and always in a Protocol. Ruff does not single out
+# a Protocol, so the review checks its methods. A message written where the exception is
+# raised reads better than one moved into its class. Exceptions are named for what
+# happened, such as NotFound, without the suffix Error.
+ignore = ["D102", "D105", "D107", "TRY003", "N818"]
 # Czech text uses en dashes in ranges and no-break spaces, RUF001 would report both.
 allowed-confusables = ["–", "\u00a0"]
 

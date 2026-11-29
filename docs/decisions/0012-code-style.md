@@ -2,7 +2,7 @@
 
 Date: 2026-11-03. Status: accepted. Since decision 0023, ruff is pinned only in
 `uv.lock`. Since decision 0027 the rule N818 is off, so exceptions are named for what
-happened.
+happened. Decision 0028 replaces the rules of this record on docstrings and comments.
 
 ## Context
 

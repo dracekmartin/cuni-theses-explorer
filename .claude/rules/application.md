@@ -19,10 +19,25 @@ Claude Code loads this file when it works on a file there (decision 0026).
   the calls in one module that turns off the unknown-type reports at its top with
   a reason. Its public functions take and return typed values (decision 0013).
 - **Docstrings and comments:** a docstring starts with one sentence, on a single line, on
-  what the function returns or does. `Args`, `Returns` and `Raises` only where the name
-  and the type do not say enough. A comment is one line and says why. A leading
-  underscore marks what is internal to its package, and other packages do not import it
-  (decision 0012).
+  what the function returns or does. Then what the code does not show quickly: why the
+  thing exists, exactly what comes out, and an example where the form of the output is
+  not clear. `Args`, `Returns` and `Raises` only where the name and the type do not say
+  enough. A public method has a docstring only where it says more than its name and
+  types. A method of a `Protocol` and an abstract method always have one, ruff does not
+  check that, and their implementations do not repeat it. A comment stands right above
+  the line or block that it explains and gives the reason, in as many sentences as the
+  reason needs. A reason without a source (the code, the documentation, a decision record
+  or a measurement) is not written. `uv run python tools/docs.py <files>` lists the
+  docstrings and comments without the code. A leading underscore marks what is internal
+  to its package, and other packages do not import it (decisions 0012 and 0028).
+- **Names:** a function or method is named after what it does, such as `current_build`
+  or `find_…` for an existing thing, `build_…` for a new one, and `mark_…` or `delete_…`
+  for a change of state. A bare noun names only a property or an attribute (decision
+  0028).
+- **Modules:** a module groups code by purpose. One piece of knowledge lives in one place
+  and the rest use it: a rule, a list of fields, a condition in SQL, the format of a
+  stored file or column, the numbers of advisory locks. When the docstring of a module
+  needs a list of unrelated things, the split is wrong (decision 0028).
 - **Synchronous code:** no `async def`, except the lifespan and middleware of the API.
   Parallel work runs only in thread pools that one object owns, such as the searcher.
   Only boundary modules (database, HTTP, files) do input and output, and every timeout
