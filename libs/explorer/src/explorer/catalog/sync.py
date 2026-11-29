@@ -20,7 +20,7 @@ from psycopg.types.json import Jsonb
 
 from explorer.catalog.access import access_status, read_access_fields
 from explorer.catalog.runs import Run
-from explorer.catalog.versions import hash_content
+from explorer.catalog.versions import encode_files, hash_content
 from explorer.db.connection import passing_failures
 from explorer.domain import AccessStatus, RecordPage, ThesisId, ThesisRecord, shorten_language
 
@@ -345,21 +345,7 @@ def _insert_version(
             fields.thesis_type,
             fields.defence_status,
             Jsonb([[item.field, item.value, item.language] for item in record.metadata]),
-            Jsonb(
-                [
-                    {
-                        "bundle": file.bundle,
-                        "sequence": file.sequence,
-                        "name": file.name,
-                        "description": file.description,
-                        "format": file.format,
-                        "size": file.size,
-                        "url": file.url,
-                        "md5": file.md5,
-                    }
-                    for file in record.files
-                ]
-            ),
+            Jsonb(encode_files(record.files)),
         ),
     )
     _logger.debug("thesis %s has version %d", record.thesis_id, version)

@@ -5,8 +5,9 @@ from collections.abc import Collection
 from psycopg import Connection
 from psycopg.rows import TupleRow
 
+from explorer.catalog.versions import decode_files
 from explorer.db.connection import passing_failures
-from explorer.domain import AccessStatus, BodyText, ThesisFile, ThesisId, Version, find_body_file
+from explorer.domain import AccessStatus, BodyText, ThesisId, Version, find_body_file
 
 
 def list_body_texts(
@@ -32,24 +33,9 @@ def list_body_texts(
         found = rows.fetchall()
     texts: list[BodyText] = []
     for thesis_id, version, files in found:
-        body = find_body_file(_to_thesis_file(item) for item in files)
+        body = find_body_file(decode_files(files))
         if body is not None:
             texts.append(
                 BodyText(ThesisId(thesis_id), Version(version), body.url, body.size, body.md5)
             )
     return texts
-
-
-def _to_thesis_file(item: dict[str, object]) -> ThesisFile:
-    # The catalog keeps the access of files apart, the body needs only the rest.
-    return ThesisFile(
-        bundle=str(item["bundle"]),
-        sequence=int(str(item["sequence"])),
-        name=str(item["name"]),
-        description=None if item["description"] is None else str(item["description"]),
-        format=None if item["format"] is None else str(item["format"]),
-        size=int(str(item["size"])),
-        url=str(item["url"]),
-        md5=None if item["md5"] is None else str(item["md5"]),
-        access=None,
-    )

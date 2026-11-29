@@ -1,10 +1,22 @@
-from dataclasses import replace
+import json
+from dataclasses import MISSING, fields, replace
 
 from hypothesis import given
 from hypothesis import strategies as st
 
-from explorer.catalog.versions import hash_content
+from explorer.catalog.versions import decode_files, encode_files, hash_content
+from explorer.domain import ThesisFile
 from explorer.testing.records import BODY_PDF, BODY_TEXT, build_file, build_record
+
+
+def test_hash_of_a_record_stays_the_same() -> None:
+    # A changed way of hashing gives a new version to each thesis whose record the next
+    # synchronization reads.
+    record = build_record(
+        ("dc.title", "Zkušební název", "cs_CZ"), ("uk.file-availability", "V", None)
+    )
+    expected = "17eafc5a4f2c72ff18fd82ade595309f33e1f6a4c8bf0872177e8126b1d3f8e5"
+    assert hash_content(record) == expected
 
 
 def test_hash_ignores_the_fields_of_access() -> None:
@@ -44,3 +56,37 @@ def test_hash_does_not_depend_on_the_order_of_the_values(
 ) -> None:
     shuffled = data.draw(st.permutations(values))
     assert hash_content(build_record(*values)) == hash_content(build_record(*shuffled))
+
+
+_OPTIONAL_TEXT = st.none() | st.text(max_size=8)
+_FILES = st.lists(
+    st.builds(
+        ThesisFile,
+        bundle=st.sampled_from(["ORIGINAL", "TEXT"]),
+        sequence=st.integers(min_value=1, max_value=99),
+        name=st.text(max_size=8),
+        description=_OPTIONAL_TEXT,
+        format=_OPTIONAL_TEXT,
+        size=st.integers(min_value=0, max_value=10**9),
+        url=st.text(max_size=8),
+        md5=_OPTIONAL_TEXT,
+        access=_OPTIONAL_TEXT,
+    ),
+    max_size=4,
+)
+
+
+@given(files=_FILES)
+def test_stored_files_read_back_the_same_without_their_access(files: list[ThesisFile]) -> None:
+    stored = json.loads(json.dumps(encode_files(files)))
+    assert decode_files(stored) == [replace(file, access=None) for file in files]
+    assert all("access" not in item for item in stored)
+
+
+def test_no_field_of_a_file_has_a_default() -> None:
+    # decode_files names every field. A field with a default could be left out of it, and
+    # the type checker would not notice that the stored value is lost on reading.
+    assert all(
+        field.default is MISSING and field.default_factory is MISSING
+        for field in fields(ThesisFile)
+    )
