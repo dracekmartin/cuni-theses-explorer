@@ -53,7 +53,7 @@ allowed-confusables = ["–", "\u00a0"]
 [tool.ruff.lint.pydocstyle]
 convention = "google"
 
-# Only a program configures logging (decision 0017).
+# Only a program configures logging, never a library that it imports.
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "logging.basicConfig".msg = "Only a program in apps/ configures logging, when it starts."
 "logging.config.dictConfig".msg = "Only a program in apps/ configures logging, when it starts."
@@ -70,7 +70,7 @@ convention = "google"
 # packages.
 "**/tests/**" = ["S101", "INP001", "D"]
 # Scripts of the repository, not a package. They talk to the terminal and start git and
-# the checks by name (decision 0023).
+# the checks by name.
 "tools/*.py" = ["INP001", "T20", "S603", "S607"]
 
 [tool.basedpyright]
@@ -80,7 +80,7 @@ venvPath = "."
 venv = ".venv"
 # The list replaces the default excludes, so .venv has to be named.
 exclude = ["data", ".venv", "node_modules"]
-# Two quality regimes (decision 0003): experiments glue untyped libraries and raw
+# Two quality regimes: experiments glue untyped libraries and raw
 # JSON together and stay on "standard", application code is checked strictly.
 strict = ["libs", "apps"]
 # An ignore comment names its rule, and one that suppresses nothing is an error, so stale
@@ -94,17 +94,17 @@ reportUnnecessaryTypeIgnoreComment = "error"
 testpaths = ["eval", "libs", "apps", "tools"]
 # importlib lets test files in different packages share a name.
 addopts = ["-q", "--import-mode=importlib"]
-# A marker with a typo stops the run (decision 0018). pytest is pinned in uv.lock.
+# A marker with a typo stops the run. pytest is pinned in uv.lock.
 strict = true
 markers = [
     "db: needs PostgreSQL",
     "model: loads a real model, runs in the CI job models on the CPU",
     "network: calls a real external service, runs only with --network (conftest.py)",
 ]
-# pytest-timeout stops a test after 120 s (decision 0019). The value has to be a string.
+# pytest-timeout stops a test after 120 s. The value has to be a string.
 timeout = "120"
 
-# Branch coverage of the application, no lower limit yet (decision 0019).
+# Branch coverage of the application, no lower limit yet.
 [tool.coverage.run]
 branch = true
 source = ["libs", "apps"]
@@ -188,7 +188,7 @@ layers = [
     # Puts the parts of the core into the registry, so it may import all of them, fakes included.
     # The deployment gathers the configuration of everything a program serves.
     "registrations | deployment",
-    # Helpers for tests may use the whole core (decision 0018).
+    # Helpers for tests may use the whole core.
     "testing",
     # Only the two layers above import the adapters, the rest of the core finds them by name.
     "adapters",

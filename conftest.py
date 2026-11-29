@@ -1,4 +1,4 @@
-"""Rules for tests that need infrastructure (decisions 0020 and 0021)."""
+"""Rules for tests that need PostgreSQL, a real model or a real service."""
 
 import os
 from collections.abc import Generator, Iterator
