@@ -1,0 +1,5 @@
+# Chunks of the body of up to 1,000 characters, split at the ends of sentences, as in the
+# setup bge-m3-semantic of experiment 05. The schema chunks_sentences_1000 holds them.
+name = "sentences_1000"
+max_chars = 1000
+languages = ["cs", "sk", "en"]

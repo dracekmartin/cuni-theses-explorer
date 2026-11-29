@@ -21,7 +21,7 @@ and ideation documents live in the sibling repo `dracekmartin/diplomkaManagement
 - `data/`: local experiment data (PDFs, extracted texts, indexes, runs), and the file
   storage of the application on the notebook in `data/explorer/`, git-ignored
 - `config/`: TOML configuration of the application, `deployment/` with one file per
-  deployment (`dev.toml` for the notebook)
+  deployment (`dev.toml` for the notebook), `chunkings/` with one file per chunking
 - `libs/`, `apps/`: the application code, a uv workspace, with its rules in
   `.claude/rules/application.md`
 - `libs/explorer-models-local/src/explorer_models_local/reference_outputs/`: reference

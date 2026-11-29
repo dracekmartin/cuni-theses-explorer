@@ -9,6 +9,7 @@ dependencies = [
     "psycopg-pool>=3.3.3",
     "psycopg[binary]>=3.3.9",
     "pydantic>=2.14.2",
+    "simplemma>=2.0.0",
 ]
 
 [build-system]
