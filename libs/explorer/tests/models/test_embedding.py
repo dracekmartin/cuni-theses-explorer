@@ -9,6 +9,7 @@ from explorer.models.embedding import (
     EMBEDDING,
     Device,
     EmbeddingProvider,
+    EncoderSpec,
     Vectors,
     create_embedding,
 )
@@ -71,6 +72,30 @@ def test_entry_point_whose_factory_needs_no_model_gets_no_device() -> None:
         EMBEDDING, "embed.plain.v1", frozenset({Need.MODEL}), fake=False, load=lambda: plain
     )
     assert _device(create_embedding(registration, {}, "test", "cuda")) == "cpu"
+
+
+def test_encoders_with_the_same_parameters_in_another_order_share_a_key() -> None:
+    first = EncoderSpec("embed.model.v1", {"dimension": 8, "prompt": "q"})
+    second = EncoderSpec("embed.model.v1", {"prompt": "q", "dimension": 8})
+    assert first.key == second.key
+    assert first.key != EncoderSpec("embed.model.v1", {"dimension": 16}).key
+    assert first.key != EncoderSpec("embed.other.v1", {"dimension": 8, "prompt": "q"}).key
+
+
+def test_key_stays_when_the_dict_of_the_caller_changes() -> None:
+    params: dict[str, object] = {"dimension": 8}
+    encoder = EncoderSpec("embed.model.v1", params)
+    key = encoder.key
+    params["dimension"] = 16
+    assert encoder.key == key
+
+
+def test_equal_specs_have_one_hash() -> None:
+    first = EncoderSpec("embed.model.v1", {"prompt": "q", "dimension": 8})
+    second = EncoderSpec("embed.model.v1", {"dimension": 8, "prompt": "q"})
+    assert first == second
+    assert len({first, second}) == 1
+    assert first != EncoderSpec("embed.model.v1", {"dimension": 16})
 
 
 def test_device_in_an_index_spec_is_a_configuration_error() -> None:

@@ -362,6 +362,19 @@ lexical branch at all, and translation of the query as an optional step. Transla
 the only one that needs extra work, and it may wait. The evaluation decides the default,
 together with the default fusion, the size of chunks and the place of the reranker.
 
+#### Search core in the code
+
+The package `explorer.search` holds the search core. Its modules on the critical path:
+
+- `candidates`: rankings of chunks and of theses. A ranking sorts itself by score, breaks
+  a tie by the id of the chunk or the thesis, and refuses a chunk or a thesis that comes
+  twice. A chunk records its source, `body` or `metadata`. A thesis keeps the chunks
+  behind it, the best first.
+- `analysis`: the query analyzer. simplemma counts the share of the words of a query that
+  the Czech and the English dictionary know. The language with the larger share wins when it
+  knows at least half of the words, otherwise the query has no language. The analyzer embeds
+  the query once for each encoder of the setup.
+
 #### Interfaces at the points of replacement
 
 ```text

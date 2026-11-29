@@ -1,7 +1,9 @@
 """The interface of embedding models. The core never imports torch, adapters do."""
 
+import json
 from collections.abc import Mapping, Sequence
-from typing import Literal, Protocol
+from dataclasses import dataclass, field
+from typing import Literal, Protocol, override
 
 import numpy as np
 from numpy.typing import NDArray
@@ -12,8 +14,42 @@ from explorer.registry import Kind, Need, Registration
 type Vectors = NDArray[np.float32]
 """One row per text, each of length 1."""
 
+type Vector = NDArray[np.float32]
+"""The vector of one text, of length 1."""
+
 type Device = Literal["cpu", "cuda"]
 """Where a model in the process computes, given by the deployment."""
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class EncoderSpec:
+    """An encoder by its name in the registry and its parameters, as an index build records it.
+
+    The device is not a parameter, so an index built on the GPU and the API on the CPU record
+    the same encoder. Two specs are equal when their keys are.
+    """
+
+    name: str
+    params: Mapping[str, object] = field(default_factory=dict[str, object])
+
+    def __post_init__(self) -> None:
+        """Keep a copy of the parameters, so a change of the caller's dict leaves the key alone."""
+        object.__setattr__(self, "params", dict(self.params))
+
+    @property
+    def key(self) -> str:
+        """Return a text that is equal for two encoders with the same name and parameters."""
+        return json.dumps(
+            {"name": self.name, "params": self.params}, sort_keys=True, separators=(",", ":")
+        )
+
+    @override
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, EncoderSpec) and other.key == self.key
+
+    @override
+    def __hash__(self) -> int:
+        return hash(self.key)
 
 
 class EmbeddingProvider(Protocol):
