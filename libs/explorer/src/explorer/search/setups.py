@@ -49,7 +49,7 @@ def load_setup(
         built = {index.encoder.key: encoders.get(index.encoder) for index in indexes}
     except ConfigurationError as err:
         raise ConfigurationError(f"{path}: {err}") from err
-    used = {name: index.build for name, index in searcher.indexes.items()}
+    used = {name: index.index_build for name, index in searcher.indexes.items()}
     return LoadedSetup(setup.name, searcher, built, compute_fingerprint(searcher.settings, used))
 
 

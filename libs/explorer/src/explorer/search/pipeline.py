@@ -16,7 +16,7 @@ from explorer.config import ConfigModel
 from explorer.domain import ConfigurationError
 from explorer.registry import Registry
 from explorer.search.builds import CurrentBuilds, DenseIndex
-from explorer.search.candidates import Ranking, ThesisRanking, Unit
+from explorer.search.candidates import RankedUnit, Ranking, ThesisRanking
 from explorer.search.query import Query
 from explorer.search.searcher import SearchResult, TraceEntry
 from explorer.search.steps import STEP, Step
@@ -154,12 +154,12 @@ def _order_steps(steps: Mapping[str, Step], output: str) -> tuple[str, ...]:
 
 
 def _check_units(steps: Mapping[str, Step], order: tuple[str, ...], output: str) -> None:
-    units: dict[str, Unit] = {}
+    units: dict[str, RankedUnit] = {}
     for name in order:
         step = steps[name]
         try:
             units[name] = step.find_output_unit([units[source] for source in step.inputs])
         except ConfigurationError as err:
             raise ConfigurationError(f"step {name!r}: {err}") from err
-    if units[output] is not Unit.THESES:
+    if units[output] is not RankedUnit.THESES:
         raise ConfigurationError(f"the output {output!r} ranks {units[output]}, not theses")

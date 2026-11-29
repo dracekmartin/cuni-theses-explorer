@@ -1,7 +1,9 @@
-"""Rankings that the steps of a search pass to each other.
+"""Rankings of chunks and theses, which the steps of a search return and read.
 
-A step of a search, such as `source.dense.v1`, returns a `ChunkRanking` or a
-`ThesisRanking`, and the next step reads it.
+A ranking sorts its candidates when it is created, the highest score first and equal
+scores by the lower id. The order of equal scores therefore does not depend on the order in
+which a step found them, and a stored run can be compared with a new one id by id. A ranking
+refuses a chunk or a thesis that comes twice with `ValueError`.
 """
 
 from collections.abc import Iterable
@@ -15,8 +17,12 @@ type ChunkSource = Literal["body", "metadata"]
 """Where a chunk comes from: `body` from the text, `metadata` from title, keywords and abstract."""
 
 
-class Unit(StrEnum):
-    """Whether a ranking holds chunks or theses, which `PipelineSearcher` checks between steps."""
+class RankedUnit(StrEnum):
+    """What a ranking holds, chunks or theses.
+
+    When a setup loads, `PipelineSearcher` checks that every step gets the unit it reads, so
+    `aggregate.best.v1` never gets theses.
+    """
 
     CHUNKS = "chunks"
     THESES = "theses"
@@ -35,7 +41,10 @@ class ScoredChunk:
 
 @dataclass(frozen=True, slots=True)
 class ScoredThesis:
-    """A version of a thesis with its score and the chunks that matched the query, best first."""
+    """A version of a thesis with its score and the chunks a step found it by, best first.
+
+    The chunks are empty when a step found the thesis without them.
+    """
 
     thesis_id: ThesisId
     version: Version
@@ -45,13 +54,11 @@ class ScoredThesis:
 
 @dataclass(frozen=True, slots=True)
 class ChunkRanking:
-    """Chunks from the highest score down, a tie broken by the lower id of the chunk."""
+    """Chunks that a step found for one query, the best first."""
 
     candidates: tuple[ScoredChunk, ...]
 
     def __post_init__(self) -> None:
-        """Sort the chunks into the order of the ranking and refuse a chunk that comes twice."""
-        # Ties go by the id, so the order of equal scores does not depend on chance.
         ordered = tuple(sorted(self.candidates, key=lambda c: (-c.score, c.chunk_id)))
         if len({c.chunk_id for c in ordered}) < len(ordered):
             raise ValueError("a chunk comes twice in a ranking")
@@ -59,7 +66,7 @@ class ChunkRanking:
 
     @classmethod
     def from_chunks(cls, chunks: Iterable[ScoredChunk]) -> "ChunkRanking":
-        """Return the ranking of chunks given in any order."""
+        """Return the ranking of `chunks`, which may come in any order."""
         return cls(tuple(chunks))
 
     def keep_best(self, count: int) -> "ChunkRanking":
@@ -69,12 +76,11 @@ class ChunkRanking:
 
 @dataclass(frozen=True, slots=True)
 class ThesisRanking:
-    """Theses from the highest score down, a tie broken by the lower id of the thesis."""
+    """Theses that a step or a whole search found for one query, the best first."""
 
     candidates: tuple[ScoredThesis, ...]
 
     def __post_init__(self) -> None:
-        """Sort the theses into the order of the ranking and refuse a thesis that comes twice."""
         ordered = tuple(sorted(self.candidates, key=lambda t: (-t.score, t.thesis_id)))
         if len({t.thesis_id for t in ordered}) < len(ordered):
             raise ValueError("a thesis comes twice in a ranking")
@@ -82,7 +88,7 @@ class ThesisRanking:
 
     @classmethod
     def from_theses(cls, theses: Iterable[ScoredThesis]) -> "ThesisRanking":
-        """Return the ranking of theses given in any order."""
+        """Return the ranking of `theses`, which may come in any order."""
         return cls(tuple(theses))
 
     def keep_best(self, count: int) -> "ThesisRanking":

@@ -11,7 +11,7 @@ from explorer.registry import Need
 from explorer.search.aggregate import rank_by_best_chunk
 from explorer.search.analysis import QueryAnalyzer
 from explorer.search.builds import DenseIndex
-from explorer.search.candidates import ChunkRanking, Ranking, ThesisRanking, Unit
+from explorer.search.candidates import ChunkRanking, RankedUnit, Ranking, ThesisRanking
 from explorer.search.query import Query
 from explorer.search.steps import STEP, Step
 from explorer.testing import fake_encoder
@@ -49,8 +49,8 @@ def _query(text: str, encoders: Sequence[EncoderSpec] = (FAKE_ENCODER,)) -> Quer
     return QueryAnalyzer(built).analyze(text, None)
 
 
-def _input_units(step: Step) -> list[Unit]:
-    for unit in Unit:
+def _input_units(step: Step) -> list[RankedUnit]:
+    for unit in RankedUnit:
         units = [unit] * len(step.inputs)
         try:
             step.find_output_unit(units)
@@ -62,7 +62,7 @@ def _input_units(step: Step) -> list[Unit]:
 
 def _inputs(step: Step, chunks: ChunkRanking) -> list[Ranking]:
     theses = rank_by_best_chunk(chunks)
-    return [chunks if unit is Unit.CHUNKS else theses for unit in _input_units(step)]
+    return [chunks if unit is RankedUnit.CHUNKS else theses for unit in _input_units(step)]
 
 
 def _run(step: Step, text: str = "sluneční energie v bateriích") -> Ranking:
@@ -72,7 +72,7 @@ def _run(step: Step, text: str = "sluneční energie v bateriích") -> Ranking:
 
 
 def test_step_returns_what_it_declares(step: Step) -> None:
-    ranks = Unit.CHUNKS if isinstance(_run(step), ChunkRanking) else Unit.THESES
+    ranks = RankedUnit.CHUNKS if isinstance(_run(step), ChunkRanking) else RankedUnit.THESES
     assert ranks is step.find_output_unit(_input_units(step))
 
 

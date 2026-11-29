@@ -1,4 +1,9 @@
-"""Fake index builds for tests: chunks written by hand, embedded by the fake encoder."""
+"""Fake index builds for tests, with chunks written by hand and vectors from the fake encoder.
+
+They implement the temporary interfaces of `explorer.search.builds` in memory, so a search
+runs without PostgreSQL. `FakeDenseIndex` compares the query with every chunk, so its
+results are exact.
+"""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -25,27 +30,27 @@ class FakeChunk:
 
 
 class FakeDenseIndex:
-    """Searches all its chunks exactly, as the golden runs need."""
+    """A dense index in memory over the chunks that a test gives."""
 
     def __init__(
         self,
         chunks: Sequence[FakeChunk],
-        build: IndexBuild = FAKE_BUILD,
+        index_build: IndexBuild = FAKE_BUILD,
         encoder: EncoderSpec = FAKE_ENCODER,
     ) -> None:
         if encoder.name != FAKE_ENCODER.name:
             # A query embedded by another model would not match the fake vectors of the chunks.
             raise ValueError(f"the fake index embeds only with {FAKE_ENCODER.name}")
         self._chunks = tuple(chunks)
-        self._build = build
+        self._index_build = index_build
         self._encoder = encoder
         provider = fake_encoder.FACTORY.create(encoder.params, "the fake index")
         self._vectors = provider.embed_chunks([chunk.text for chunk in self._chunks])
 
     @property
-    def build(self) -> IndexBuild:
-        """Return the build that answers."""
-        return self._build
+    def index_build(self) -> IndexBuild:
+        """Return the build that the test gave, `FAKE_BUILD` by default."""
+        return self._index_build
 
     @property
     def encoder(self) -> EncoderSpec:
@@ -53,7 +58,8 @@ class FakeDenseIndex:
         return self._encoder
 
     def find_nearest(self, vector: Vector, count: int) -> ChunkRanking:
-        """Return at most `count` chunks nearest to the vector, a tie broken by the id."""
+        """Return at most `count` chunks nearest to `vector`, compared with every chunk."""
+        # The fake encoder returns vectors of length 1, so the dot product is the cosine.
         scores = self._vectors @ vector
         return ChunkRanking.from_chunks(
             ScoredChunk(
@@ -78,16 +84,25 @@ SAMPLE_CHUNKS = (
     FakeChunk(8, "fake-0006", "Dějiny pivovarnictví v jižních Čechách."),
     FakeChunk(9, "fake-0006", "Abstrakt práce o historii piva a pivovarů.", source="metadata"),
 )
-"""Chunks of six synthetic theses. Two of them share a text, so their scores tie."""
+"""Chunks of six synthetic theses.
+
+Chunks 7 and 8 have the same text, so their scores tie for every query. Thesis `fake-0005`
+is in version 2 and chunk 9 comes from metadata, so tests can check versions and both
+sources of chunks.
+"""
 
 
 def sample_index() -> FakeDenseIndex:
-    """Return a dense index over the sample chunks."""
+    """Return a `FakeDenseIndex` over `SAMPLE_CHUNKS`."""
     return FakeDenseIndex(SAMPLE_CHUNKS)
 
 
 class FakeCurrentBuilds:
-    """Fake builds by the name of their index spec, which remember the names they were asked."""
+    """Current builds that a test sets by the name of their index spec.
+
+    `asked` collects every name that a searcher looked up, so a test can check which specs
+    a setup reads.
+    """
 
     def __init__(
         self,
@@ -95,16 +110,20 @@ class FakeCurrentBuilds:
         every_name: FakeDenseIndex | None = None,
     ) -> None:
         self._dense = dict(dense)
-        # Answers a name it does not know, for a setup whose index names a test cannot know.
+        # Returned for a name missing in `dense`, so a test can load a setup with any specs.
         self._every_name = every_name
         self.asked: set[str] = set()
 
     def publish(self, name: str, index: FakeDenseIndex) -> None:
-        """Make another build of a spec the current one, as a finished index build does."""
+        """Make `index` the current build of the spec `name`, as a finished index build does."""
         self._dense[name] = index
 
     def find_dense_index(self, name: str) -> FakeDenseIndex:
-        """Return the dense index of a spec, or raise ConfigurationError when there is none."""
+        """Return the index the test gave for `name`, or `every_name`, and add `name` to `asked`.
+
+        Raises:
+            ConfigurationError: The test gave neither.
+        """
         self.asked.add(name)
         found = self._dense.get(name, self._every_name)
         if found is None:

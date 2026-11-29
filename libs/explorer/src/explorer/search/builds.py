@@ -1,12 +1,11 @@
-"""Temporary interfaces of the index builds that the search reads.
+"""Temporary interfaces through which the search reads index builds.
 
-When `load_setup` builds a `PipelineSearcher`, the searcher asks `CurrentBuilds` for the
-build that serves each of its index specs, such as `chunks-1000.bge-m3`, and a step such as
-`source.dense.v1` searches the vectors of that build through `DenseIndex`.
+An index spec, such as `chunks-1000.bge-m3`, can have several builds, and one of them is
+the current one. A searcher looks up the current build of each of its specs once, when its
+setup loads, and keeps that build until the setup loads again.
 
-Only the fake index in `explorer.testing` implements these interfaces. Reading index builds
-from PostgreSQL belongs to `explorer.indexes`, next to the dense index builder, and the
-search will use that in their place.
+Only the fake index in `explorer.testing` implements these interfaces. The search will
+read real builds from PostgreSQL through `explorer.indexes` instead.
 """
 
 from dataclasses import dataclass
@@ -18,19 +17,19 @@ from explorer.search.candidates import ChunkRanking
 
 @dataclass(frozen=True, slots=True)
 class IndexBuild:
-    """Which build of an index spec a search reads, as the fingerprint of the setup records it."""
+    """The id of an index build and its snapshot, which the fingerprint of a setup records."""
 
     build_id: str
-    # The snapshot of the catalog that the build covers.
+    # The snapshot of the catalog that the build was made from.
     snapshot: str
 
 
 class DenseIndex(Protocol):
-    """The vectors of the chunks of one build, which `source.dense.v1` searches."""
+    """The vectors of the chunks in one index build, which `source.dense.v1` searches."""
 
     @property
-    def build(self) -> IndexBuild:
-        """Return the build whose vectors `find_nearest` searches."""
+    def index_build(self) -> IndexBuild:
+        """Return the build that holds these vectors."""
         ...
 
     @property
@@ -44,8 +43,12 @@ class DenseIndex(Protocol):
 
 
 class CurrentBuilds(Protocol):
-    """The builds that serve the index specs now, which `PipelineSearcher` asks when it loads."""
+    """The current build of each index spec, which a searcher looks up when its setup loads."""
 
     def find_dense_index(self, name: str) -> DenseIndex:
-        """Return the dense index of the build that serves a spec, or raise `ConfigurationError`."""
+        """Return the `DenseIndex` over the current build of the spec `name`.
+
+        Raises:
+            ConfigurationError: The spec is unknown or has no finished build.
+        """
         ...

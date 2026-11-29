@@ -1,8 +1,8 @@
-"""The query after its analysis, which every searcher and step reads.
+"""The query that a searcher and its steps read, made by `QueryAnalyzer` from the typed text.
 
-`QueryAnalyzer` makes a `Query` from the text that a user typed, and `PipelineSearcher`
-passes it to each step of the setup. A query holds one vector for each encoder that the
-setup needs.
+A setup can search indexes of several encoders, so a query holds one vector for each of
+them, and a step takes the vector from the encoder of its index. The analyzer embeds the
+query before the search, so no step embeds it again.
 """
 
 from collections.abc import Mapping
@@ -17,16 +17,21 @@ class Query:
     """The text of a query with its language and its vectors."""
 
     text: str
+    # The language of the user interface that sent the query, None when the client sent none.
     ui_language: Language | None
     # Czech or English, or None for a name, a code or a formula.
     language: Language | None
-    # The share of the words of the query that the dictionary of its language knows, 0 without one.
+    # The share of words in the query that the dictionary of `language` knows, 0 when it is None.
     confidence: float
-    # By `EncoderSpec.key`, one vector for each encoder whose index the setup searches.
+    # One vector for each encoder whose index the setup searches, by `EncoderSpec.key`.
     embeddings: Mapping[str, Vector]
 
     def find_embedding(self, encoder: EncoderSpec) -> Vector:
-        """Return the vector of the query from an encoder whose index the setup searches."""
+        """Return the vector that `encoder` computed for the query.
+
+        Raises:
+            ValueError: The analyzer did not embed the query with `encoder`.
+        """
         try:
             return self.embeddings[encoder.key]
         except KeyError:
