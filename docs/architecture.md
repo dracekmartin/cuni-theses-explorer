@@ -398,6 +398,20 @@ The package `explorer.search` holds the search core. Its modules on the critical
   the Czech and the English dictionary know. The language with the larger share wins when it
   knows at least half of the words, otherwise the query has no language. The analyzer embeds
   the query once for each encoder of the setup.
+- `safety`: the query safety check, so far one rule: a query has 1 to 1,000 characters
+  after the spaces around it are removed. The longest query of the evaluation set v1 has
+  279.
+- `visibility`: the visibility guard. It drops a thesis that the catalog does not know, has
+  withdrawn or knows in another version, the chunks of other versions, and the body chunks
+  of a locked text. A thesis that the search found only through dropped chunks goes too.
+  A thesis that keeps some of its chunks keeps its score, so until its index catches up it
+  can rank by a chunk that is hidden now. That takes metadata chunks, and the critical path
+  has only body chunks.
+- `platform`: the platform wrapper. It takes a limit of 1 to 100 theses, as many as a TREC
+  run of the evaluation keeps. It checks and analyzes the query, asks the searcher for 100
+  theses more than the limit, and asks the catalog for the access status of the theses it
+  found. Theses that the guard hides thus leave room for the next ones. The trace has the
+  stage `analysis`, every step of the setup and the stage `visibility`.
 
 The registry has no kind for searchers yet. PipelineSearcher is the only searcher, and
 a setup file is its configuration. The kind comes with the first other searcher, such as
