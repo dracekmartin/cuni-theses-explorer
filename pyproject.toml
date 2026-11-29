@@ -131,13 +131,16 @@ required-version = ">=0.13.7,<0.14"
 # The lock covers the notebook and Linux (CI, the faculty cluster).
 environments = ["sys_platform == 'win32'", "sys_platform == 'linux'"]
 default-groups = ["dev", "experiments"]
+# torch comes only through these extras, each from its own index.
+conflicts = [
+    [
+        { package = "explorer-models-local", extra = "cpu" },
+        { package = "explorer-models-local", extra = "cu126" },
+    ],
+]
 
 [tool.uv.sources]
-# The notebook's driver (560.94) supports at most CUDA 12.6, CI has no GPU.
-torch = [
-    { index = "pytorch-cu126", marker = "sys_platform == 'win32'" },
-    { index = "pytorch-cpu", marker = "sys_platform == 'linux'" },
-]
+explorer-models-local = { workspace = true }
 
 [[tool.uv.index]]
 name = "pytorch-cu126"
@@ -170,10 +173,12 @@ experiments = [
     "requests==2.34.2",
     "scipy==1.18.1",
     "scipy-stubs==1.18.1.1",
-    "sentence-transformers==6.0.1",
     "simplemma==2.0.0",
-    "torch==2.6.0",
     "transformers==5.16.1",
+    # torch and sentence-transformers, pinned in the extras. The notebook's driver (560.94)
+    # supports at most CUDA 12.6, CI has no GPU.
+    "explorer-models-local[cu126] ; sys_platform == 'win32'",
+    "explorer-models-local[cpu] ; sys_platform == 'linux'",
 ]
 
 # Layers inside explorer, following the architecture. deptry checks the dependencies between

@@ -11,6 +11,7 @@ from explorer.config import ConfigModel, load_toml, validate
 from explorer.db.connection import DatabaseConfig
 from explorer.domain import ConfigurationError
 from explorer.harvest.oai import DspaceConfig
+from explorer.models.embedding import Device
 
 CONFIG_VARIABLE = "EXPLORER_CONFIG"
 _PREFIX = "EXPLORER_"
@@ -22,6 +23,12 @@ class LoggingConfig(ConfigModel):
     level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
 
+class ModelsConfig(ConfigModel):
+    """Where the models that run in the process compute."""
+
+    device: Device = "cpu"
+
+
 class DeploymentConfig(ConfigModel):
     """The content of the configuration file of a deployment."""
 
@@ -31,6 +38,7 @@ class DeploymentConfig(ConfigModel):
     # A file with the ids of the theses that get texts, chunks and indexes, relative to the
     # configuration file. Without it every thesis in the catalog gets them.
     scope: Path | None = None
+    models: ModelsConfig = ModelsConfig()
 
 
 class Secrets(ConfigModel):

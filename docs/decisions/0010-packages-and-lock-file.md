@@ -1,7 +1,7 @@
 # 0010: Packages, layout and the lock file
 
-Date: 2026-11-03, plugins dropped and the map moved into the batch tools on 2026-11-16.
-Status: accepted.
+Date: 2026-11-03, plugins dropped and the map moved into the batch tools on 2026-11-16,
+torch in the extras of `explorer-models-local` on 2026-11-29. Status: accepted.
 
 ## Context
 
@@ -35,13 +35,37 @@ The architecture decides which components get a package of their own
   `uv sync` installs both by default. The groups pin exact versions, so an upgrade is
   a deliberate change. The `experiments` group holds the versions that produced the
   reported results.
-- The package with the in-process model adapters will offer torch in two extras, `cpu`
-  and `cu126`, which exclude each other, and the lock will hold both. The notebook's
-  driver (560.94) supports at most CUDA 12.6. Until that package has code, torch comes
-  only through the `experiments` group: the CUDA 12.6 build on Windows, the CPU build on
-  Linux. The source of torch in the root `pyproject.toml` depends only on the platform,
-  so the extras will need sources of their own and a declared conflict with the
-  `experiments` group.
+- torch comes only from the package with the in-process model adapters,
+  `explorer-models-local`, in two extras that exclude each other: `cpu` from the CPU index
+  of PyTorch and `cu126` from its CUDA 12.6 index. The notebook's driver (560.94) supports
+  at most CUDA 12.6. sentence-transformers needs torch, so it is in the same extras. The
+  lock holds both builds of torch. The `experiments` group takes `cu126` on Windows and
+  `cpu` on Linux, and the extra `local-models` of a program takes `cpu`, because the images
+  have no GPU. Checked with `uv sync --dry-run` for both platforms:
+  - `uv sync` on the notebook installs torch with CUDA for the experiments and the
+    adapters,
+  - `uv sync --all-packages` in the CI jobs `quality` and `models` installs torch for the
+    CPU,
+  - `uv sync --package explorer-api --extra local-models --no-default-groups` in an image
+    installs torch for the CPU,
+  - `uv sync --package explorer --no-default-groups --group dev` in the job
+    `core-without-torch` installs no torch,
+  - `uv sync --package explorer-models-local --extra cu126 --no-default-groups` gives
+    torch with CUDA on Linux, for a GPU of the cluster. Nobody has run it on such
+    a machine yet,
+  - `--extra cpu` together with the `experiments` group stops with an error of uv about
+    the two extras.
+- uv cannot declare a conflict with a group of a virtual workspace root: an entry of
+  `conflicts` needs a package, and the root has none. The group therefore takes the extras
+  instead of naming torch, and `conflicts` names only the two extras.
+  A requirement of torch or sentence-transformers outside the extras would add a third
+  torch from PyPI to the lock, and `uv sync` would then stop on two matching builds.
+- The extras pin torch and sentence-transformers exactly, like a group, because the
+  `experiments` group gets them from there. Experiments 01 to 05 ran with torch 2.6.0.
+  Once an image installs the extras, `uv audit` checks them, and 2.6.0 had 19 known
+  vulnerabilities fixed in later versions, so torch moved to 2.14.1, the newest version
+  with a build for CUDA 12.6. On the CPU, BGE-M3 gives the same vectors with both versions,
+  within 1e-6 in a component.
 - The lock covers Windows and Linux only.
 - The uv version is pinned by `required-version` in the root `pyproject.toml`. CI installs
   the same version.
@@ -58,7 +82,7 @@ The architecture decides which components get a package of their own
   a `tests/test_config.py`. In this mode pytest does not put the folder of a test on
   `sys.path`, so the conftests of the experiments do it.
 - The lock holds one version of each library for the whole repository (torch has one
-  build per platform). The pinned versions of the experiments therefore also bind the
+  build per extra). The pinned versions of the experiments therefore also bind the
   packages of the application, until someone upgrades them.
 - OpenAI announced in March 2026 that it is buying Astral, the company behind uv. The lock
   can be exported to the standard `pylock.toml` (PEP 751), so moving away from uv stays

@@ -6,7 +6,8 @@ requires-python = "==3.13.*"
 dependencies = ["explorer"]
 
 [project.optional-dependencies]
-local-models = ["explorer-models-local"]
+# The image of the API has no GPU.
+local-models = ["explorer-models-local[cpu]"]
 
 [tool.uv.sources]
 explorer = { workspace = true }

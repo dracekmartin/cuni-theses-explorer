@@ -3,10 +3,23 @@ name = "explorer-models-local"
 version = "0.1.0"
 description = "In-process model adapters: embeddings, reranker and BGE-M3 token weights."
 requires-python = "==3.13.*"
-dependencies = ["explorer"]
+dependencies = ["explorer", "numpy>=2.5.3"]
+
+# The adapters need one of the two extras. The group experiments takes one of them too, so
+# the pins are exact like those of a group.
+[project.optional-dependencies]
+cpu = ["sentence-transformers==6.0.1", "torch==2.14.1"]
+cu126 = ["sentence-transformers==6.0.1", "torch==2.14.1"]
+
+[project.entry-points."explorer.embedding"]
+"embed.bge-m3.v1" = "explorer_models_local.bge_m3:FACTORY"
 
 [tool.uv.sources]
 explorer = { workspace = true }
+torch = [
+    { index = "pytorch-cpu", extra = "cpu" },
+    { index = "pytorch-cu126", extra = "cu126" },
+]
 
 [build-system]
 requires = ["uv_build>=0.13.6,<0.14"]

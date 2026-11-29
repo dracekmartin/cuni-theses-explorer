@@ -1005,6 +1005,52 @@ requests.
 - The texts of the web UI can be replaced easily, Czech and English first. A Slovak UI is
   a later detail.
 
+### 7.8 Reference outputs of models
+
+An index holds vectors that one version of a model and its libraries computed. When another
+version computes differently, queries stop matching the index and search gets worse without
+any error. Reference outputs catch that
+(decision [0021](decisions/0021-models-live-services-and-regression-in-ci.md)).
+
+- Reference outputs are texts written by hand, each embedded as a query or as a chunk, with
+  the vector that an encoder gave it. `explorer.models.reference` holds the texts: three
+  queries and four chunks in Czech, Slovak and English, the last chunk longer than 512
+  tokens, so a change of truncation shows too. `compute_reference_outputs(encoder)` embeds
+  them. `check_reference_outputs(encoder, reference, source)` embeds the texts of
+  a reference again and raises `ConfigurationError` when a cosine, computed in float32
+  after normalization, is below 0.999. Both work with any EmbeddingProvider, the fake
+  encoder included.
+- The stored form is the pydantic model `ReferenceOutputs`, in JSON:
+
+  ```json
+  {"outputs": [{"kind": "query", "text": "vliv sucha na výnosy pšenice",
+                "vector": [-0.034963, 0.016388, ...]}, ...]}
+  ```
+
+  Vectors are rounded to six decimals. The files in
+  `explorer_models_local/reference_outputs/`, one per registered name such as
+  `embed.bge-m3.v1.json`, add the keys `model` and `revision`. The CI job `models` keeps
+  the downloaded models in its cache under a hash of these files.
+- An in-process adapter checks its file when it is built, so a program that uses it exits
+  with 78 on a mismatch, on the CPU and the GPU alike. The registered name pins the model
+  and its revision: BGE-M3 at another revision gets another name.
+- The manifest of an index build keeps the `ReferenceOutputs` that its encoder computed
+  during the build. The setup loader checks the query encoder against them with
+  `check_reference_outputs`, so an index built before the files were refreshed is caught
+  too.
+- `python -m explorer_models_local.refresh` computes the file of BGE-M3 again on the CPU. It
+  runs only after a deliberate upgrade of the model or its libraries, and the index builds
+  with the old vectors are then built again. `python -m explorer_models_local.download`
+  downloads the models that the files name.
+- A model in the process computes on the CPU or with CUDA, as `device` in the section
+  `[models]` of the deployment configuration says. `create_embedding` in
+  `explorer.models.embedding` adds the device to the parameters of every registration that
+  needs a model, so one index spec serves a build on the GPU and the API on the CPU. BGE-M3
+  computes in float16 with CUDA, like experiment 05, and in float32 on the CPU, and the
+  adapter normalizes the vectors in float32. On the notebook the two differ by at most
+  0.00035 in a component, a cosine of 0.999999. A model that neither the cache of Hugging
+  Face nor the network gives raises `Unavailable`, so the program exits with 75.
+
 ## 8. Variability
 
 Each point of variation has an interface, its variants and a time when the choice is
@@ -1141,6 +1187,7 @@ These are working names, the final naming is still open.
 | Overview | verified generated answer to a question, grounded in cited theses |
 | Gate | a small replaceable check that lets an overview through or stops it with a reason |
 | EmbeddingProvider, SparseEncoder, Reranker, LLMProvider, Verifier | small interfaces hiding which model runs where |
+| Reference outputs | texts written by hand with the vectors that one encoder gave them, which every program and index manifest compares (section 7.8) |
 
 ### Abbreviations and tools
 

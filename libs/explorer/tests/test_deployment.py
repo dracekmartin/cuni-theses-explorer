@@ -59,6 +59,21 @@ def test_variable_names_the_configuration_without_the_option(tmp_path: Path) -> 
     assert load_deployment(None, environment).config.database.name == "explorer"
 
 
+def test_models_compute_on_the_cpu_unless_the_file_says_otherwise(tmp_path: Path) -> None:
+    environment = {"EXPLORER_DATABASE_PASSWORD": "x"}
+    assert load_deployment(_config_file(tmp_path), environment).config.models.device == "cpu"
+    path = tmp_path / "gpu.toml"
+    path.write_text(_CONFIG + '[models]\ndevice = "cuda"\n', encoding="utf-8")
+    assert load_deployment(path, environment).config.models.device == "cuda"
+
+
+def test_unknown_device_is_a_configuration_error(tmp_path: Path) -> None:
+    path = tmp_path / "tpu.toml"
+    path.write_text(_CONFIG + '[models]\ndevice = "tpu"\n', encoding="utf-8")
+    with pytest.raises(ConfigurationError, match=r"models\.device"):
+        load_deployment(path, {"EXPLORER_DATABASE_PASSWORD": "x"})
+
+
 def test_no_configuration_is_a_configuration_error() -> None:
     with pytest.raises(ConfigurationError, match="use --config or EXPLORER_CONFIG"):
         load_deployment(None, {"EXPLORER_DATABASE_PASSWORD": "x"})

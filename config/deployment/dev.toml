@@ -19,3 +19,7 @@ level = "INFO"
 url = "https://dspace.cuni.cz"
 thesis_collections = ["Kvalifikační práce", "Kvalifikační práce obhajované před rokem 2006"]
 requests_per_second = 3
+
+# Index builds on the notebook embed on its GPU.
+[models]
+device = "cuda"

@@ -23,6 +23,9 @@ and ideation documents live in the sibling repo `dracekmartin/diplomkaManagement
   deployment (`dev.toml` for the notebook)
 - `libs/`, `apps/`: the application code, a uv workspace, with its rules in
   `.claude/rules/application.md`
+- `libs/explorer-models-local/src/explorer_models_local/reference_outputs/`: reference
+  outputs of the models. Only `python -m explorer_models_local.refresh` writes them, and
+  after a refresh the index builds of that model are built again
 
 ## Conventions
 
