@@ -35,7 +35,7 @@ class Entry:
     text: tuple[str, ...]
 
 
-def docstrings(tree: ast.Module) -> list[Entry]:
+def find_docstrings(tree: ast.Module) -> list[Entry]:
     """Return the docstrings of a module and of its classes and functions, nested ones too.
 
     The heading of a module docstring is `module`. The name in the declaration of a nested
@@ -60,11 +60,13 @@ def _add_docstrings(node: ast.AST, prefix: str, found: list[Entry]) -> None:
         name = prefix + child.name
         text = ast.get_docstring(child)
         if text is not None:
-            found.append(Entry(child.lineno, _declaration(child, name), tuple(text.splitlines())))
+            found.append(
+                Entry(child.lineno, _format_declaration(child, name), tuple(text.splitlines()))
+            )
         _add_docstrings(child, f"{name}.", found)
 
 
-def _declaration(node: Definition, name: str) -> str:
+def _format_declaration(node: Definition, name: str) -> str:
     decorators = "".join(f"@{ast.unparse(decorator)} " for decorator in node.decorator_list)
     if isinstance(node, ast.ClassDef):
         bases = ", ".join(ast.unparse(base) for base in [*node.bases, *node.keywords])
@@ -74,7 +76,7 @@ def _declaration(node: Definition, name: str) -> str:
     return f"{decorators}{keyword} {name}({ast.unparse(node.args)}){returns}"
 
 
-def comments(source: str) -> list[Entry]:
+def find_comments(source: str) -> list[Entry]:
     """Return the comments of a Python source, each entry ending with the code it explains.
 
     The last line of an entry is `code: ` and the code line without its indentation.
@@ -86,14 +88,14 @@ def comments(source: str) -> list[Entry]:
         if token.type == tokenize.COMMENT
     ]
     # Taken from the tokens, because a line inside a string may start with # and is code.
-    own_rows = {token.start[0] for token in tokens if not _code_before(token)}
+    own_rows = {token.start[0] for token in tokens if not _find_code_before(token)}
     # Only at line ends, as tokenize counts. str.splitlines also splits at a form feed.
     lines = source.split("\n")
     found: list[Entry] = []
     index = 0
     while index < len(tokens):
         first = tokens[index]
-        if code := _code_before(first):
+        if code := _find_code_before(first):
             found.append(Entry(first.start[0], "comment", (first.string, f"code: {code}")))
             index += 1
             continue
@@ -101,7 +103,7 @@ def comments(source: str) -> list[Entry]:
         row = first.start[0]
         while index + 1 < len(tokens):
             following = tokens[index + 1]
-            if following.start != (row + 1, first.start[1]) or _code_before(following):
+            if following.start != (row + 1, first.start[1]) or _find_code_before(following):
                 break
             index, row = index + 1, row + 1
             block.append(following.string)
@@ -120,13 +122,13 @@ def comments(source: str) -> list[Entry]:
     return found
 
 
-def _code_before(token: tokenize.TokenInfo) -> str:
+def _find_code_before(token: tokenize.TokenInfo) -> str:
     return token.line[: token.start[1]].strip()
 
 
-def listing(source: str) -> list[Entry]:
+def find_documentation(source: str) -> list[Entry]:
     """Return the docstrings and comments of a Python source, ordered by line."""
-    return sorted(docstrings(ast.parse(source)) + comments(source), key=lambda e: e.line)
+    return sorted(find_docstrings(ast.parse(source)) + find_comments(source), key=lambda e: e.line)
 
 
 def format_listing(path: str, entries: list[Entry]) -> str:
@@ -138,7 +140,7 @@ def format_listing(path: str, entries: list[Entry]) -> str:
     return "\n".join(lines)
 
 
-def python_files(paths: list[Path]) -> list[Path]:
+def find_python_files(paths: list[Path]) -> list[Path]:
     """Return the named files, with each folder replaced by the Python files in its whole tree.
 
     The files of a folder are sorted, and the named paths keep their order.
@@ -160,15 +162,15 @@ def main(argv: list[str]) -> int:
         sys.stdout.reconfigure(encoding="utf-8")
     status = 0
     for path in options.paths:
-        if path.is_dir() and not python_files([path]):
+        if path.is_dir() and not find_python_files([path]):
             print(f"{path.as_posix()}: no Python files", file=sys.stderr)
             status = 1
     listings: list[str] = []
-    for path in python_files(options.paths):
+    for path in find_python_files(options.paths):
         try:
             # tokenize.open follows a declared encoding of the file, as Python does.
             with tokenize.open(path) as file:
-                entries = listing(file.read())
+                entries = find_documentation(file.read())
         except (OSError, ValueError, SyntaxError, tokenize.TokenError) as err:
             print(f"{path.as_posix()}: {err}", file=sys.stderr)
             status = 1

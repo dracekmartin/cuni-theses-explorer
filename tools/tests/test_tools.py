@@ -384,7 +384,7 @@ def test_a_docstring_comes_under_its_declaration_with_the_qualified_name() -> No
         "        def first(self) -> None:\n"
         '            """First."""\n'
     )
-    entries = docs.docstrings(ast.parse(source))
+    entries = docs.find_docstrings(ast.parse(source))
     assert [(entry.line, entry.heading) for entry in entries] == [
         (1, "module"),
         (2, "class Run(Base)"),
@@ -405,7 +405,7 @@ def test_a_block_of_comments_comes_with_the_first_code_line_below_it() -> None:
         "# Another block.\n"
         "x = 1\n"
     )
-    assert [entry.text for entry in docs.comments(source)] == [
+    assert [entry.text for entry in docs.find_comments(source)] == [
         ("# One reason", "# in two lines.", "code: return compute()"),
         ("# End of f.", "code: x = 1"),
         ("# Another block.", "code: x = 1"),
@@ -414,7 +414,7 @@ def test_a_block_of_comments_comes_with_the_first_code_line_below_it() -> None:
 
 def test_a_form_feed_does_not_shift_the_lines_of_code() -> None:
     source = "# A.\nx = 1\n\f\n# B.\ny = 2\n"
-    assert [entry.text for entry in docs.comments(source)] == [
+    assert [entry.text for entry in docs.find_comments(source)] == [
         ("# A.", "code: x = 1"),
         ("# B.", "code: y = 2"),
     ]
@@ -422,7 +422,7 @@ def test_a_form_feed_does_not_shift_the_lines_of_code() -> None:
 
 def test_a_comment_at_the_end_of_a_line_comes_with_the_code_before_it() -> None:
     source = "# Above.\nlimit = 5  # seconds\n"
-    assert [entry.text for entry in docs.comments(source)] == [
+    assert [entry.text for entry in docs.find_comments(source)] == [
         ("# Above.", "code: limit = 5  # seconds"),
         ("# seconds", "code: limit = 5"),
     ]
@@ -430,7 +430,7 @@ def test_a_comment_at_the_end_of_a_line_comes_with_the_code_before_it() -> None:
 
 def test_a_line_of_a_string_that_starts_with_a_hash_is_code() -> None:
     source = '# The text has a heading.\nTEXT = """\n# heading\n"""\n# Last.\n'
-    assert [entry.text for entry in docs.comments(source)] == [
+    assert [entry.text for entry in docs.find_comments(source)] == [
         ("# The text has a heading.", 'code: TEXT = """'),
         ("# Last.",),
     ]
