@@ -1,6 +1,7 @@
-# Dependabot moves pinned versions that nobody would move by hand (decision 0024). Python
-# packages stay out: the experiments keep the versions of their results, and the tools are
-# raised deliberately (decision 0012). The web UI adds npm with its package.json.
+# Dependabot moves pinned versions that nobody would move by hand. Python packages stay
+# out: the experiments keep the versions of their results, and a new version of a tool
+# such as ruff brings new rules, so it comes deliberately. The web UI adds npm with its
+# package.json.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -11,7 +12,7 @@ updates:
     groups:
       actions:
         patterns: ["*"]
-    # The form of decision 0023: chore(deps): ...
+    # The form that the check of commit messages accepts: chore(deps): ...
     commit-message:
       prefix: chore
       include: scope

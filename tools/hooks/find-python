@@ -1,7 +1,7 @@
 #!/bin/sh
 # Prints a Python with the tools of the repository: the one of this worktree, or the one of
-# the main worktree when this one has none yet, such as a worktree of /stream or /wtm
-# (decision 0025). A worktree then needs no uv sync before its first commit.
+# the main worktree when this one has none yet, such as a worktree of /stream or /wtm.
+# A worktree then needs no uv sync before its first commit.
 here=$(git rev-parse --show-toplevel)
 main=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
 for root in "$here" "$main"; do

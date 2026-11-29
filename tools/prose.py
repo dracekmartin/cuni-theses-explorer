@@ -1,9 +1,9 @@
-"""Report prose that the writing rules forbid, in changed lines only (decision 0024).
+"""Report prose that the writing rules forbid, in changed lines only.
 
 The rules come from `prose-words.txt`, a copy of the typography and the English part of
 the author's global list. Markdown counts outside code, Python only in comments and
-docstrings. A line that holds `prose: allow` is skipped, so a word that is the right term
-in its place can stay, and the exception shows in the diff.
+docstrings, TOML and YAML only in comments. A line that holds `prose: allow` is skipped, so
+a word that is the right term in its place can stay, and the exception shows in the diff.
 
     prose.py --staged            the commit in progress against HEAD (git hook)
     prose.py --diff BASE HEAD    the changes between two commits (CI)
@@ -33,6 +33,7 @@ WORDS = TOOLS / "prose-words.txt"
 GLOBAL_WORDS = Path.home() / ".claude" / "skills" / "mh" / "references" / "ai-vyrazy.txt"
 COPIED_SECTIONS = ("typografie", "en")
 ALLOW = "prose: allow"
+PATHSPEC = ("*.md", "*.py", "*.pyi", "*.toml", "*.yml", "*.yaml")
 EM_DASH = chr(0x2014)
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 INLINE_CODE = re.compile(r"`[^`\n]*`")
@@ -47,8 +48,8 @@ LABELS = {
 HEADER = """\
 # Copy of the typography and the English part of the author's global list of words that
 # sound generated. On the notebook, tools/check.py fails when the two differ, and
-# `python tools/prose.py --update-words` copies them again (decision 0024). The format is
-# in tools/prose.py.
+# `python tools/prose.py --update-words` copies them again. The format is in
+# tools/prose.py.
 """
 
 
@@ -164,12 +165,62 @@ def python_prose(text: str) -> dict[int, str]:
     return {n: _blank_code(line) for n, line in lines.items() if ALLOW not in line}
 
 
+def _comment_start(line: str, quote: str | None, *, toml: bool) -> tuple[int | None, str | None]:
+    """Return where the comment of a line starts and the string still open at its end."""
+    index = 0
+    while index < len(line):
+        char = line[index]
+        if quote in ('"""', "'''"):
+            if line.startswith(quote, index):
+                quote, index = None, index + 3
+            else:
+                index += 2 if quote == '"""' and char == "\\" else 1
+            continue
+        if quote is not None:
+            if quote == '"' and char == "\\":
+                index += 2
+                continue
+            # In YAML, two single quotes inside a single-quoted string stand for one.
+            if char == quote == "'" and line.startswith("''", index):
+                index += 2
+                continue
+            if char == quote:
+                quote = None
+            index += 1
+            continue
+        if toml and line.startswith(('"""', "'''"), index):
+            quote, index = line[index : index + 3], index + 3
+            continue
+        # A quote inside a word, as in don't, opens no string.
+        if char in "\"'" and (index == 0 or not line[index - 1].isalnum()):
+            quote = char
+        # In YAML a hash after a word, as in $# or an anchor of a URL, starts no comment.
+        elif char == "#" and (toml or index == 0 or line[index - 1].isspace()):
+            return index, None
+        index += 1
+    # Only a multi-line string of TOML goes on in the next line.
+    return None, quote if quote in ('"""', "'''") else None
+
+
+def hash_comments(text: str, *, toml: bool = False) -> dict[int, str]:
+    """Return the comments of a TOML or YAML text by line, also those of shell in YAML."""
+    lines: dict[int, str] = {}
+    open_string = None
+    for number, line in enumerate(text.splitlines(), start=1):
+        start, open_string = _comment_start(line, open_string, toml=toml)
+        if start is not None and ALLOW not in line:
+            lines[number] = _blank_code(line[start:])
+    return lines
+
+
 def prose_of(path: str, text: str) -> dict[int, str]:
     """Return the prose lines of a file by its kind, or none for other files."""
     if path.endswith(".md"):
         return markdown_prose(text)
-    if path.endswith(".py"):
+    if path.endswith((".py", ".pyi")):
         return python_prose(text)
+    if path.endswith((".toml", ".yml", ".yaml")):
+        return hash_comments(text, toml=path.endswith(".toml"))
     return {}
 
 
@@ -242,9 +293,9 @@ def _git(*args: str) -> str:
 
 
 def check_changes(diff_args: list[str], revision: str) -> list[str]:
-    """Return the findings in the lines that a diff adds to Markdown and Python files."""
+    """Return the findings in the lines that a diff adds to the files of PATHSPEC."""
     rules = load_rules()
-    diff = _git("diff", "-U0", "--no-color", "--no-ext-diff", *diff_args, "--", "*.md", "*.py")
+    diff = _git("diff", "-U0", "--no-color", "--no-ext-diff", *diff_args, "--", *PATHSPEC)
     found: list[str] = []
     for path, numbers in sorted(added_lines(diff).items()):
         prose = prose_of(path, _git("show", f"{revision}:{path}"))

@@ -1,7 +1,7 @@
 name: Live services
 
-# Tests marked network call DSpace UK and e-INFRA once a week (decision 0021), and uv audit
-# looks for vulnerabilities published since the last push (decision 0024).
+# Tests marked network call DSpace UK and e-INFRA once a week, and uv audit looks for
+# vulnerabilities published since the last push.
 on:
   schedule:
     - cron: "17 5 * * 1"

@@ -1,4 +1,4 @@
-"""Check the form of commit messages, in the git hook and in CI (decisions 0023 and 0025).
+"""Check the form of commit messages, in the git hook and in CI.
 
 The hook passes the file of the message. Comment lines in it are skipped, because git drops
 them from a message written in the editor. CI passes `-` and the stored messages on

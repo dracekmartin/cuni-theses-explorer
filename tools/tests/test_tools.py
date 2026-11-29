@@ -325,3 +325,43 @@ def test_only_experiments_with_tests_get_a_run_of_their_own(tmp_path: Path) -> N
 def test_a_failed_fix_is_not_a_failure_of_the_run() -> None:
     steps = check.fix_steps(["tools/check.py"])
     assert [step.counts for step in steps] == [False, False]
+
+
+def test_comments_of_yaml_and_toml_are_prose_and_values_are_not() -> None:
+    text = (
+        'name: "a # b"  # a real comment\n'
+        "url: https://example.org/page#part\n"
+        "run: |\n"
+        "  # a comment of shell inside YAML\n"
+        '  [ $# -eq 0 ] && echo "#"\n'
+    )
+    assert sorted(prose.hash_comments(text)) == [1, 4]
+
+
+def test_a_reference_to_a_decision_record_in_a_comment_of_yaml_is_reported() -> None:
+    lines = prose.hash_comments("on: push  # starts first (decision 0020)\n")
+    found = prose.findings(RULES, lines, ".yml")
+    assert [m.split(": ")[1] for m in found] == ["reference to a decision record"]
+
+
+@pytest.mark.parametrize(
+    ("path", "text", "comments"),
+    [
+        ("c.yml", 'key: "esc \\" # inside"  # outside\n', [1]),
+        ("c.yml", "key: 'it''s # inside'\n", []),
+        ("c.yml", "- name: Check the PR's title  # a comment\n", [1]),
+        ("c.yml", "run: echo don't  # a comment\n", [1]),
+        ("c.toml", 'pattern = "a\\"b # inside"\n', []),
+        ("c.toml", 'text = """\nline # inside\nend"""  # outside\n', [3]),
+        ("c.toml", "a = 1#a comment of TOML\n", [1]),
+        ("c.yml", "url: https://example.org/#part\n", []),
+    ],
+)
+def test_quotes_decide_what_is_a_comment(path: str, text: str, comments: list[int]) -> None:
+    assert sorted(prose.prose_of(path, text)) == comments
+
+
+def test_python_stubs_are_read_like_python() -> None:
+    assert prose.prose_of("typings/lib.pyi", "def f() -> int: ...  # a comment\n") == {
+        1: "# a comment"
+    }

@@ -1,7 +1,9 @@
 # 0024: Pinned versions, the audit of dependencies and the check of prose
 
 Date: 2026-11-17. Status: accepted. Since decision 0025, CI checks the title of a pull
-request instead of its commits.
+request instead of its commits. Since 2026-11-29 the check of prose also reads Python stubs
+and the comments of TOML and YAML files, and the list forbids references to records of
+decisions in code.
 
 ## Context
 

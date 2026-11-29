@@ -1,5 +1,5 @@
 #!/bin/sh
 # Reads the files of the commit and stashes nothing, so the work of another chat in the same
-# tree stays untouched (decision 0023).
+# tree stays untouched.
 python=$(sh tools/hooks/find-python) || exit 1
 exec "$python" tools/check.py --staged

@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    # Also when the title changes, because the title becomes the commit on main (decision 0025).
+    # Also when the title changes, because the title becomes the commit on main.
     types: [opened, synchronize, reopened, edited]
 
 # A newer run of the same pull request cancels the older one, a push to main never does.
@@ -15,22 +15,22 @@ concurrency:
 jobs:
   quality:
     runs-on: ubuntu-24.04
-    # Twice the budget of ten minutes (decision 0019).
+    # Twice the ten minutes that the tests of CI may take.
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
 
-      # It starts first, so the database is ready while uv installs (decision 0020).
+      # It starts first, so the database is ready while uv installs.
       - name: Start the database for tests
         run: docker compose up --wait test-db
 
       - name: Install the workspace, the tools and the experiment dependencies
         run: uv sync --all-packages --locked
 
-      # The same script runs on the notebook (decision 0023): ruff, basedpyright,
-      # import-linter, deptry, and the tests without the marker model with coverage.
+      # The same script runs on the notebook: ruff, basedpyright, import-linter, deptry,
+      # and the tests without the marker model with coverage.
       - name: The checks of tools/check.py
         run: uv run --no-sync python tools/check.py
 
@@ -61,7 +61,7 @@ jobs:
           set +e
           uv run --no-sync pytest libs/explorer -m "not model"
           code=$?
-          # An empty run passes only until the core has its first test (decision 0021).
+          # An empty run passes only until the core has its first test.
           if [ "$code" -eq 5 ] && [ -z "$(find libs/explorer -name 'test_*.py' -print -quit)" ]; then
             echo "No tests of explorer yet."
             exit 0
@@ -79,7 +79,7 @@ jobs:
       - name: Start the database for tests
         run: docker compose up --wait test-db
 
-      # The reference outputs name every model and revision that the tests load (decision 0021).
+      # The reference outputs name every model and revision that the tests load.
       - name: Restore the models
         id: models
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -117,7 +117,7 @@ jobs:
       - name: Coverage of explorer_models_local
         run: uv run --no-sync coverage report --include='libs/explorer-models-local/*'
 
-  # A released API must not break its clients (decision 0022).
+  # A released API must not break its clients.
   api-compat:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -177,7 +177,7 @@ jobs:
             echo "No web UI yet."
           fi
 
-  # It runs from the moment web/package.json exists (decision 0022).
+  # It runs from the moment web/package.json exists.
   web:
     needs: web-present
     if: needs.web-present.outputs.present == 'true'
@@ -225,7 +225,7 @@ jobs:
         run: npm run e2e
 
   # The weekly live tests must not stop unnoticed, for example when GitHub turns the
-  # schedule off after 60 days without activity (decision 0021).
+  # schedule off after 60 days without activity.
   live-runs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -279,8 +279,8 @@ jobs:
             head="${{ github.sha }}"
             base="$head^"
           fi
-          # The rules of the git hooks (decisions 0023 to 0025). Without pipefail, a failed
-          # git log would hand over no messages and pass.
+          # The rules of the git hooks. Without pipefail, a failed git log would hand over
+          # no messages and pass.
           set -o pipefail
           status=0
           if [ "${{ github.event_name }}" = "pull_request" ]; then

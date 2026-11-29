@@ -1,4 +1,4 @@
-"""Run the checks of the main CI job the same way CI runs them (decisions 0023 and 0024).
+"""Run the checks of the main CI job the same way CI runs them.
 
 `uv run tools/check.py` runs them all. `--fix FILE...` first lets ruff fix and format the
 named files, the files of one change, and never the work of another chat. `--staged` checks
@@ -211,7 +211,7 @@ def non_executable_hooks() -> list[str]:
 GIT_SETTINGS = {
     "core.hooksPath": (HOOKS, f"git now runs the hooks in {HOOKS}."),
     # A pull only fast-forwards, which works next to the unfinished work of another chat and
-    # never creates a merge commit (decision 0025).
+    # never creates a merge commit.
     "pull.rebase": ("false", "git pull no longer rebases."),
     "pull.ff": ("only", "git pull now only fast-forwards."),
 }

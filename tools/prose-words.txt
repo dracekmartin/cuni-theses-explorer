@@ -1,7 +1,7 @@
 # Copy of the typography and the English part of the author's global list of words that
 # sound generated. On the notebook, tools/check.py fails when the two differ, and
-# `python tools/prose.py --update-words` copies them again (decision 0024). The format is
-# in tools/prose.py.
+# `python tools/prose.py --update-words` copies them again. The format is in
+# tools/prose.py.
 [typografie]
 !—
 !--- .tex

@@ -1,4 +1,4 @@
 #!/bin/sh
-# The checks that CI runs over every message that reaches main (decisions 0023 to 0025).
+# The checks that CI runs over every message that reaches main.
 python=$(sh tools/hooks/find-python) || exit 1
 "$python" tools/commit_message.py "$1" && exec "$python" tools/prose.py --message "$1"
