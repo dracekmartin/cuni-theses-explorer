@@ -79,3 +79,14 @@ class ThesisAccess:
 
     version: Version
     status: AccessStatus
+
+
+@dataclass(frozen=True, slots=True)
+class BodyText:
+    """The text file that DSpace extracted from the body of a public version of a thesis."""
+
+    thesis_id: ThesisId
+    version: Version
+    url: str
+    size: int
+    md5: str | None

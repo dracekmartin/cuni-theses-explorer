@@ -11,6 +11,7 @@ from explorer.domain.ids import ChunkId, ThesisId, Version
 from explorer.domain.languages import Language
 from explorer.domain.theses import (
     AccessStatus,
+    BodyText,
     MetadataValue,
     RecordPage,
     ThesisAccess,
@@ -20,6 +21,7 @@ from explorer.domain.theses import (
 
 __all__ = [
     "AccessStatus",
+    "BodyText",
     "ChunkId",
     "ConfigurationError",
     "ExplorerError",
