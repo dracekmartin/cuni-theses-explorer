@@ -1,9 +1,17 @@
 [project]
 name = "explorer-api"
 version = "0.1.0"
-description = "HTTP API: endpoints, limits and response caches."
+description = "The HTTP API of the explorer, which the web UI and scripts call."
 requires-python = "==3.13.*"
-dependencies = ["explorer"]
+dependencies = [
+    "explorer",
+    "fastapi>=0.165.0",
+    "pydantic>=2.14.2",
+    "typer>=0.29",
+]
+
+[project.scripts]
+explorer-api = "explorer_api.cli:main"
 
 [project.optional-dependencies]
 # The image of the API has no GPU.

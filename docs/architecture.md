@@ -418,6 +418,22 @@ The registry has no kind for searchers yet. PipelineSearcher is the only searche
 a setup file is its configuration. The kind comes with the first other searcher, such as
 the DSpace searcher, together with a key in the setup file that names the searcher.
 
+#### Search endpoints in the code
+
+The package `explorer_api` holds the program `explorer-api`.
+
+- `app`: `create_app` builds the FastAPI application from a function that returns the
+  current platform wrapper, so the program can load the setups again while the API runs.
+  `GET /v1/search` takes the query `q`, the language of the UI `lang` (`cs`, `sk` or `en`)
+  and `limit` (1 to 100, 20 by default). It returns the fingerprint of the setup and the
+  theses, each with its id, version and score. One handler turns errors into answers:
+  `InvalidRequest` gets 400, `NotFound` 404, `Unavailable` and `ConfigurationError` 503
+  with a general message and an error in the log, and any other exception 500 with
+  a general message, which the server logs. FastAPI answers 422 to parameters outside the
+  specification.
+- `cli`: `explorer-api openapi` writes `apps/explorer-api/openapi.json`, and a test fails
+  when the file differs from the code.
+
 #### Interfaces at the points of replacement
 
 ```text
