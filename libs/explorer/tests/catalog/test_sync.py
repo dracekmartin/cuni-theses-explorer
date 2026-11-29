@@ -117,6 +117,23 @@ def test_first_run_stores_the_theses_of_the_thesis_collections(database: Databas
     assert snapshot == [(6, 6)]
 
 
+def test_snapshot_counts_a_withdrawn_thesis_as_withdrawn_even_with_a_locked_text(
+    database: DatabaseConfig,
+) -> None:
+    fake = _corpus()
+    _sync(database, fake)
+    fake.lock_text("fake-0003")
+    fake.lock_text("fake-0004")
+    fake.withdraw("fake-0004")
+    fake.delete("fake-0005")
+    _sync(database, fake, full=True)
+    with connect(database, TEST_PASSWORD) as connection:
+        snapshot = connection.execute(
+            "SELECT theses, public, text_locked, withdrawn FROM catalog.snapshots ORDER BY id"
+        ).fetchall()
+    assert snapshot[-1] == (6, 3, 1, 2)
+
+
 def test_result_fields_are_stored_with_the_version(database: DatabaseConfig) -> None:
     thesis = replace(fake_thesis(1), title="Zkušební název", year=2021)
     _sync(database, FakeDspace([thesis]))

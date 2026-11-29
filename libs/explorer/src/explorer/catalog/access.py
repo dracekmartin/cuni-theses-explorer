@@ -60,10 +60,8 @@ def current_access(
     """
     with passing_failures(connection, "cannot read the access of theses"):
         rows = connection.execute(
-            "SELECT id, current_version,"
-            " CASE WHEN withdrawn IS NULL THEN access ELSE %s END"
-            " FROM catalog.theses WHERE id = ANY(%s)",
-            (AccessStatus.WITHDRAWN, list(thesis_ids)),
+            "SELECT id, current_version, status FROM catalog.theses WHERE id = ANY(%s)",
+            (list(thesis_ids),),
         ).fetchall()
     return {
         ThesisId(thesis_id): ThesisAccess(Version(version), AccessStatus(status))

@@ -21,7 +21,7 @@ def list_body_texts(
     query = (
         "SELECT t.id, t.current_version, v.files FROM catalog.theses t"
         " JOIN catalog.versions v ON v.thesis_id = t.id AND v.version = t.current_version"
-        " WHERE t.withdrawn IS NULL AND t.access = %s"
+        " WHERE t.status = %s"
     )
     with passing_failures(connection, "cannot read the texts of the catalog"):
         if scope is None:

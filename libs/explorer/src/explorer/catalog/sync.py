@@ -426,10 +426,16 @@ def _finish_harvest(connection: Connection[TupleRow], harvest: _Harvest, run: Ru
             "INSERT INTO catalog.snapshots"
             " (harvest_id, run_id, theses, public, text_locked, withdrawn)"
             " SELECT %s, %s, count(*),"
-            " count(*) FILTER (WHERE withdrawn IS NULL AND access = %s),"
-            " count(*) FILTER (WHERE withdrawn IS NULL AND access = %s),"
-            " count(*) FILTER (WHERE withdrawn IS NOT NULL)"
+            " count(*) FILTER (WHERE status = %s),"
+            " count(*) FILTER (WHERE status = %s),"
+            " count(*) FILTER (WHERE status = %s)"
             " FROM catalog.theses RETURNING id",
-            (harvest.id, run.id, AccessStatus.PUBLIC, AccessStatus.TEXT_LOCKED),
+            (
+                harvest.id,
+                run.id,
+                AccessStatus.PUBLIC,
+                AccessStatus.TEXT_LOCKED,
+                AccessStatus.WITHDRAWN,
+            ),
         ).fetchone()
     _logger.info("harvest %d finished as snapshot %s", harvest.id, snapshot and snapshot[0])
