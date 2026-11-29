@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from explorer.deployment import load_deployment, read_secrets, scope_path
+from explorer.deployment import load_deployment, read_secrets, relative_path
 from explorer.domain import ConfigurationError
 
 _MARKER = "zz-marker-value-zz"
@@ -79,16 +79,17 @@ def test_no_configuration_is_a_configuration_error() -> None:
         load_deployment(None, {"EXPLORER_DATABASE_PASSWORD": "x"})
 
 
-def test_scope_counts_from_the_folder_of_the_configuration(tmp_path: Path) -> None:
+def test_paths_count_from_the_folder_of_the_configuration(tmp_path: Path) -> None:
     config = tmp_path / "deployment" / "dev.toml"
     environment = {"EXPLORER_CONFIG": str(tmp_path / "other.toml")}
-    assert scope_path(config, environment, Path("corpus.txt")) == config.parent / "corpus.txt"
-    assert scope_path(None, environment, Path("corpus.txt")) == tmp_path / "corpus.txt"
+    assert relative_path(config, environment, Path("corpus.txt")) == config.parent / "corpus.txt"
+    assert relative_path(None, environment, Path("corpus.txt")) == tmp_path / "corpus.txt"
 
 
-def test_configuration_of_the_repository_names_an_existing_scope() -> None:
+def test_configuration_of_the_repository_names_existing_files() -> None:
     config = Path(__file__).parents[3] / "config" / "deployment" / "dev.toml"
     deployment = load_deployment(config, {"EXPLORER_DATABASE_PASSWORD": "x"})
     scope = deployment.config.scope
     assert scope is not None
-    assert scope_path(config, {}, scope).is_file()
+    assert relative_path(config, {}, scope).is_file()
+    assert deployment.config.files is not None

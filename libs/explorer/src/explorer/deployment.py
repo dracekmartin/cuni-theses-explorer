@@ -35,9 +35,11 @@ class DeploymentConfig(ConfigModel):
     database: DatabaseConfig
     logging: LoggingConfig = LoggingConfig()
     dspace: DspaceConfig = DspaceConfig()
-    # A file with the ids of the theses that get texts, chunks and indexes, relative to the
-    # configuration file. Without it every thesis in the catalog gets them.
+    # Paths relative to the configuration file. The scope is a file with the ids of the
+    # theses that get texts, chunks and indexes, without it every thesis gets them.
     scope: Path | None = None
+    # The folder of the file storage, which holds the texts of theses.
+    files: Path | None = None
     models: ModelsConfig = ModelsConfig()
 
 
@@ -62,9 +64,9 @@ def load_deployment(option: Path | None, environment: Mapping[str, str]) -> Depl
     return Deployment(load_toml(path, DeploymentConfig), read_secrets(environment))
 
 
-def scope_path(option: Path | None, environment: Mapping[str, str], scope: Path) -> Path:
-    """Return the path of the scope, which counts from the folder of the configuration file."""
-    return (option or _path_from(environment)).parent / scope
+def relative_path(option: Path | None, environment: Mapping[str, str], path: Path) -> Path:
+    """Return a path of the configuration, which counts from the folder of its file."""
+    return (option or _path_from(environment)).parent / path
 
 
 def read_secrets(environment: Mapping[str, str]) -> Secrets:

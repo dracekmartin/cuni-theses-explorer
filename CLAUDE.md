@@ -18,7 +18,8 @@ and ideation documents live in the sibling repo `dracekmartin/diplomkaManagement
   README follows `experiments/TEMPLATE.md`
 - `eval/`: versioned evaluation data (corpus, queries, relevance judgments) and the
   scorer, see `eval/README.md`
-- `data/`: local experiment data (PDFs, extracted texts, indexes, runs), git-ignored
+- `data/`: local experiment data (PDFs, extracted texts, indexes, runs), and the file
+  storage of the application on the notebook in `data/explorer/`, git-ignored
 - `config/`: TOML configuration of the application, `deployment/` with one file per
   deployment (`dev.toml` for the notebook)
 - `libs/`, `apps/`: the application code, a uv workspace, with its rules in

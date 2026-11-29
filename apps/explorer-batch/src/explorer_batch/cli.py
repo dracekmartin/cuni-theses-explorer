@@ -12,11 +12,14 @@ import typer
 
 from explorer.catalog.scope import read_scope
 from explorer.catalog.sync import synchronize
+from explorer.catalog.texts import body_texts
 from explorer.db.connection import connect
 from explorer.db.migrations import migrate
-from explorer.deployment import Deployment, LoggingConfig, load_deployment, scope_path
+from explorer.deployment import Deployment, LoggingConfig, load_deployment, relative_path
 from explorer.domain import ConfigurationError, ThesisId, Unavailable
 from explorer.harvest.dspace import DspaceClient
+from explorer.texts.extractor import extract_texts
+from explorer.texts.storage import TextStorage
 from explorer_batch.batch import EXIT_CONFIGURATION, EXIT_LATER, batch_run
 
 __all__ = ["EXIT_CONFIGURATION", "EXIT_LATER", "app", "main"]
@@ -98,6 +101,20 @@ def sync(
         )
 
 
+@app.command("extract")
+def extract(ctx: typer.Context) -> None:
+    """Store the texts of the public theses in scope and delete the texts nobody needs."""
+    deployment = _start_command(ctx)
+    scope = _scope(ctx, deployment)
+    storage = TextStorage(_files(ctx, deployment))
+    with (
+        batch_run(deployment, "extract") as run,
+        DspaceClient(deployment.config.dspace, wait=run.stop.wait) as client,
+    ):
+        texts = body_texts(run.connection, scope)
+        run.finished = extract_texts(client, storage, texts, run.stop.is_set, run.counts)
+
+
 def main() -> None:
     """Run the program and turn the failures that its caller reacts to into exit codes."""
     try:
@@ -125,7 +142,14 @@ def _scope(ctx: typer.Context, deployment: Deployment) -> frozenset[ThesisId] | 
     scope = deployment.config.scope
     if scope is None:
         return None
-    return read_scope(scope_path(_options(ctx).config, os.environ, scope))
+    return read_scope(relative_path(_options(ctx).config, os.environ, scope))
+
+
+def _files(ctx: typer.Context, deployment: Deployment) -> Path:
+    files = deployment.config.files
+    if files is None:
+        raise ConfigurationError("the deployment names no folder in files")
+    return relative_path(_options(ctx).config, os.environ, files)
 
 
 def _configure_logging(config: LoggingConfig) -> None:

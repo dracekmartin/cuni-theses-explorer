@@ -393,7 +393,7 @@ chunks do not depend on a model, and each index spec embeds them with its own mo
 | --- | --- | --- |
 | Batch commands | CLI commands for synchronization, text extraction, chunking, index builds, cluster jobs and map builds. Cron starts the regular ones. Every run records its start, end, outcome and counts in the catalog, and the operator page shows them | `explorer_batch` |
 | Harvester | reads pages of records from OAI-PMH in the xoai format, and the pages of theses, which show a withdrawal that OAI does not mark. It is the only part that retries requests to DSpace | `explorer` |
-| Catalog | the only writer of the schema `catalog`: versions of theses, metadata, access status, supervisors, twin groups, texts and the runs of batch commands. Its synchronization keeps where each harvest stands, so that a stopped run continues with the next page | `explorer` |
+| Catalog | the only writer of the schema `catalog`: versions of theses, metadata, access status, supervisors, twin groups and the runs of batch commands. The texts lie in file storage. Its synchronization keeps where each harvest stands, so that a stopped run continues with the next page | `explorer` |
 | Text extraction | takes the text file that DSpace makes from the PDF, or extracts the text from the public PDF where that file is missing or empty. It cleans abstracts and takes the abstract from the text where the metadata abstract is missing or cut. It drops the stored text and PDF of versions that are gone and of texts that are no longer public | `explorer` |
 | Chunker | the only writer of chunks. It splits texts and metadata into the chunks of one chunking, detects the language of each chunk and deletes the chunks of versions that are gone and the body chunks of texts that are no longer public | `explorer` |
 | Index builders | builders of dense, lexical and sparse indexes. Each adds what changed since its last build and deletes its own entries of versions that are gone and of body chunks whose text is no longer public. The lexical builder lemmatizes each chunk with the lemmatizer of its language, the same one the query analyzer uses | `explorer` |
@@ -504,6 +504,13 @@ The catalog also records:
   The chunker deletes the chunks of withdrawn and older versions, and the body chunks of
   texts that are no longer public. Until each build over the chunking has caught up, the
   visibility guard hides its entries of those chunks.
+
+The stored texts are the record of text extraction. The file storage holds one compressed
+file for each text that the catalog lists, named by the id and the version of the thesis.
+`explorer-batch extract` downloads the missing texts, checks their size and MD5 against the
+catalog and deletes the texts that the catalog no longer lists. DSpace UK sends the address
+of a file in OAI on to its form with `/handle/`, and a locked file ends on the HTML page
+of the login.
 
 #### Index builds
 
@@ -1150,7 +1157,7 @@ These are working names, the final naming is still open.
 | Term | Meaning |
 | --- | --- |
 | Thesis | one thesis record in DSpace: metadata, files, extracted text, document version |
-| Catalog | the system's record of all theses: versions, metadata, files, extracted texts, access status, supervisors, twin groups and runs of batch commands |
+| Catalog | the system's record of all theses: versions, metadata, files, access status, supervisors, twin groups and runs of batch commands |
 | Chunk | a searchable piece of a thesis: a passage of the body, or a metadata chunk with the title, keywords and abstract in one language, as in the experiments. Text unit is the working name for this general notion |
 | Searcher | the interface of a whole search: query, filters and a limit in, ranked theses out |
 | PipelineSearcher | the default searcher, which runs the step tree of a setup |
