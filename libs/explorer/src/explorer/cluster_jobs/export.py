@@ -31,7 +31,7 @@ from explorer.db.connection import passing_failures
 from explorer.domain import ConfigurationError, ThesisId
 from explorer.models.embedding import EncoderSpec
 from explorer.models.reference import REFERENCE_TEXTS
-from explorer.texts.chunker import list_chunked_versions, read_chunks
+from explorer.texts.chunker import list_chunked_versions, read_version
 
 _logger = logging.getLogger(__name__)
 
@@ -127,7 +127,9 @@ def _write_shards(
         for thesis_id, version in versions:
             if stopping():
                 return None
-            for chunk in read_chunks(connection, chunking, thesis_id, version):
+            chunked = read_version(connection, chunking, thesis_id, version)
+            # The transaction still sees every version that it listed, so None never comes.
+            for chunk in chunked.chunks if chunked is not None else ():
                 pending.append(
                     ShardText(
                         chunk_id=chunk.chunk_id,
