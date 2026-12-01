@@ -343,14 +343,19 @@ input = "reranked"
   A fallback setup without the reranker serves a node without a GPU.
 
 The registry maps names with a version, such as `fuse.rrf.v1`, to searchers, steps and
-model adapters. Index builders have names in the registry too. Setups and index specs
+model adapters. Index builders and language detectors have names in the registry too. Setups and index specs
 refer to names, never to import paths. A new searcher, step or index builder is a new
 class in a module of its own, registered under a name, so the existing code changes only
 by that registration.
 
 #### Language
 
-Each chunk gets a language at indexing, detected from its own text. A Czech thesis
+Each chunk gets a language when the lexical builder indexes it, detected from its own text
+by the detector that the index spec names, and the fusion reads it from that build. The
+chunker detects no language
+([0008](decisions/0008-language-detector-as-a-replaceable-part.md)). The lexical builder
+is a later extension, and until it exists no part of the search reads the language of
+a chunk. A Czech thesis
 carries its English abstract in its text, and the abstract of a Slovak thesis lies in the
 Czech slot of the metadata, so the language of the thesis would be wrong for many chunks.
 The thesis keeps the language of its metadata for filters and display. Czech and English
@@ -359,17 +364,24 @@ Slovak gets what is cheap: a chunk detected as Slovak gets the Slovak lemmatizer
 query analyzer does not choose Slovak, and the evaluation reports no separate result on
 Slovak queries.
 
-A chunk and a query get their language by one rule, `detect_language_and_share` in
-`explorer.texts.languages`. simplemma looks up the words of the text in the dictionary of
-each candidate language. A word is a run of at least three letters. simplemma reads the
-100 most common distinct words and leaves out words with a capital letter, unless at least
-four in five words have one. When the two best languages know the same share, it counts
-again with digits, hyphens and capital letters, and that count decides. The language whose
-dictionary knows the largest share of the words wins when that share is at least one half
-and larger than the share of every other candidate, otherwise the text has no language.
-Words that no dictionary knows do not decide: when only Czech knows one of two counted
-words and no dictionary knows the other, the text is Czech. The candidates of a chunk are
-the languages of its chunking, those of a query Czech and English.
+A language detector is a part of the registry of the kind `language`. A setup names the
+detector of its queries in the table `[query_language]`, and the setup loader adds it to
+the fingerprint. The index spec of a lexical build names the detector of its chunks and
+their candidate languages. A detector returns a language with a confidence between 0 and
+1, or no language. The first detector, `language.simplemma.v1`, follows the rule
+`detect_language_and_share` in `explorer.texts.languages`, with the share of the words
+that the language knows as the confidence.
+
+simplemma looks up the words of the text in the dictionary of each candidate language.
+A word is a run of at least three letters. simplemma reads the 100 most common distinct
+words and leaves out words with a capital letter, unless at least four in five words have
+one. When the two best languages know the same share, it counts again with digits,
+hyphens and capital letters, and that count decides. The language whose dictionary knows
+the largest share of the words wins when that share is at least one half and larger than
+the share of every other candidate, otherwise the text has no language. Words that no
+dictionary knows do not decide: when only Czech knows one of two counted words and no
+dictionary knows the other, the text is Czech. The candidates of a chunk are the
+languages that its index spec names, those of a query Czech and English.
 
 The query analyzer picks Czech or English with a confidence, or decides that the query
 has no language: a name, a code, an abbreviation or a formula. No language is
@@ -510,8 +522,8 @@ chunks do not depend on a model, and each index spec embeds them with its own mo
 | Harvester | reads pages of records from OAI-PMH in the xoai format, and the pages of theses, which show a withdrawal that OAI does not mark. It is the only part that retries requests to DSpace | `explorer` |
 | Catalog | the only writer of the schema `catalog`: versions of theses, metadata, access status, supervisors, twin groups and the runs of batch commands. The texts lie in file storage. Its synchronization keeps where each harvest stands, so that a stopped run continues with the next page | `explorer` |
 | Text extraction | takes the text file that DSpace makes from the PDF, or extracts the text from the public PDF where that file is missing or empty. It cleans abstracts and takes the abstract from the text where the metadata abstract is missing or cut. It drops the stored text and PDF of versions that are gone and of texts that are no longer public | `explorer` |
-| Chunker | the only writer of chunks. It splits texts and metadata into the chunks of one chunking, detects the language of each chunk and deletes the chunks of versions that are gone and the body chunks of texts that are no longer public | `explorer` |
-| Index builders | builders of dense, lexical and sparse indexes. Each adds what changed since its last build and deletes its own entries of versions that are gone and of body chunks whose text is no longer public. The lexical builder lemmatizes each chunk with the lemmatizer of its language, the same one the query analyzer uses | `explorer` |
+| Chunker | the only writer of chunks. It splits texts and metadata into the chunks of one chunking and deletes the chunks of versions that are gone and the body chunks of texts that are no longer public | `explorer` |
+| Index builders | builders of dense, lexical and sparse indexes. Each adds what changed since its last build and deletes its own entries of versions that are gone and of body chunks whose text is no longer public. The lexical builder detects the language of each chunk with the detector that its index spec names and lemmatizes the chunk with the lemmatizer of that language, the same one the query analyzer uses | `explorer` |
 | Cluster jobs | submit heavy jobs with their input to the cluster, fetch their results as files with manifests and import them: full index builds through their builder, map builds into artifacts | `explorer_batch` |
 | Map builder | builds thesis vectors, the neighbor graph and the topic map (section 4.3), on the serving node or as a cluster job | `explorer_batch` |
 | Model adapters | the same HTTP adapters as in the API, for the embeddings and sparse weights of new chunks | `explorer` |
@@ -616,8 +628,8 @@ The catalog also records:
   cut.
 - A chunking says how texts are split. The core starts with chunks of up to 1,000
   characters, as in the experiments, and the evaluation decides the final size. Each chunk
-  records its thesis, version, position, source (body or metadata) and its language,
-  detected from its own text.
+  records its thesis, version, position and source (body or metadata). Its language comes
+  from the lexical builder (section 4.1).
 - Metadata chunks hold the title, the keywords and the abstract, one language each.
   Theses without public text get only metadata chunks.
 - Each chunking has its own schema `chunks_<chunking>`, shared by all index builds over it.
@@ -638,8 +650,9 @@ languages. The chunker makes the schema of a chunking with the tables `versions`
 name. The first chunking, `sentences_1000`, splits texts as the setup bge-m3-semantic of
 experiment 05: at whitespace after a full stop, an exclamation mark or a question mark,
 with sentences joined up to 1,000 characters and a longer sentence cut at the limit. The
-language of a chunk is Czech, Slovak, English or none, by the rule that queries use too
-(section 4.1, "Language").
+chunker still writes a language with each chunk, which no part of the search reads.
+Decision [0008](decisions/0008-language-detector-as-a-replaceable-part.md) moves the
+language of a chunk to the lexical builder.
 
 #### Index builds
 
@@ -737,7 +750,8 @@ The job scripts for SLURM lie in `apps/explorer-batch/slurm/`, and
 
 ```text
 Extractor.extract(version, files) -> text, or none with a reason
-Chunker.chunk(text, chunking) -> chunks with position and language
+Chunker.chunk(text, chunking) -> chunks with position
+LanguageDetector.detect(text, languages) -> language with confidence or none
 Lemmatizer.lemmas(text, language) -> lemmas
 IndexBuilder.find_changes(build) -> versions to add and versions to remove, newest snapshot
 IndexBuilder.build(build, changes) -> updated index build and its manifest
@@ -1191,9 +1205,12 @@ requests.
 
 ### 7.7 Languages
 
-- Each chunk gets its language from its own text, by the rule that queries use too
-  (section 4.1). The thesis keeps the language of its metadata for filters and display
-  (section 4.2).
+- Each chunk gets its language from its own text when the lexical builder indexes it, by
+  the detector that its index spec names. A query gets its language by the detector that
+  its setup names. Both are parts of the kind `language` (section 4.1, decision
+  [0008](decisions/0008-language-detector-as-a-replaceable-part.md)), and the lexical
+  builder is a later extension. The thesis keeps the language of its metadata for filters
+  and display (section 4.2).
 - Czech and English are full languages. Slovak chunks get their own lemmatizer, but the
   query analyzer chooses only Czech or English, and the evaluation reports no separate
   result on Slovak queries. The lexical index builder and the query analyzer share one lemmatizer per
@@ -1279,6 +1296,7 @@ subpackages form layers, checked as decision
 | weights, depths, chunks per thesis | setup | any value | configuration | a new setup file, no new index build | deferred binding |
 | query analysis | QueryAnalyzer | Czech or English with a confidence, or no language, later translation of the query as a step | configuration, a new language in code | a lemmatizer and a change of the analyzer for a new language | encapsulation |
 | lemmatizer | Lemmatizer | simplemma for Czech, Slovak and English, UDPipe as an optional variant | configuration, a new lemmatizer in code | new lexical index builds, and a class for a lemmatizer that is not there yet | encapsulation, deferred binding |
+| language detector | LanguageDetector | `language.simplemma.v1` | configuration: the setup for queries, the index spec of a lexical build for chunks | a class registered under a name, a new setup, new lexical index builds | encapsulation, deferred binding |
 | embedding model | EmbeddingProvider, index spec | BGE-M3, Qwen3-Embedding-4B | configuration | an index spec, a setup, the model on the model server and a new index build, a cluster job at full scale | encapsulation, deferred binding |
 | reranker | Reranker | cross-encoders such as bge-reranker-v2-m3, later an LLM | configuration, an LLM reranker in code | a setup and the model on the model server. An LLM reranker needs a step class or a Reranker adapter over LLMProvider | encapsulation, deferred binding |
 | where models run | model adapters | in process, our own model server, later TEI or vLLM | deployment | the deployment configuration, new adapters only for a server with other endpoints | encapsulation |
@@ -1340,6 +1358,7 @@ other scenarios have the measure in their row.
 | [0005](decisions/0005-batch-jobs-on-the-faculty-cluster.md) | heavy batch jobs on the faculty cluster, results come back as files |
 | [0006](decisions/0006-search-core-with-replaceable-searchers.md) | a whole search behind the searcher interface, the default searcher as a tree of steps from a TOML setup, new parts as named classes in the registry |
 | [0007](decisions/0007-language-handling.md) | the language of each chunk from its text, Czech and English as full languages and Slovak only for chunks, queries with no language, the default handling of the lexical branch left to the evaluation |
+| [0008](decisions/0008-language-detector-as-a-replaceable-part.md) | the language detector as a part of the registry, named by the setup for queries and by the index spec of a lexical build for chunks |
 
 Numbers up to 0009 are reserved for architecture decisions. Planned: storage at full
 scale, after the scaling test on the cluster.
@@ -1377,6 +1396,7 @@ These are working names, the final naming is still open.
 | Twin group | records of one work: a recognized rigorous thesis with its original thesis, or the records of several attempts to defend one thesis |
 | Extractor | gets the text of a thesis version: the text file of DSpace, the PDF itself, later OCR |
 | Lemmatizer | turns the words of one language into their base forms, for lexical indexes and queries |
+| Language detector | finds the language of a text among candidate languages, with a confidence, or decides that the text has none |
 | NeighborGraph | precomputed top-k similarity edges between theses |
 | TopicMap | precomputed, versioned 2D layout of the corpus with labeled clusters |
 | Thesis representation | the configuration that turns a thesis into one vector for the map and the neighbor graph, independent of the search setups |

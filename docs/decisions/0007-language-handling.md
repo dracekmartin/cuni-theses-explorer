@@ -1,6 +1,8 @@
 # 0007: Language handling
 
-Date: 2026-11-03, Slovak no longer a full language on 2026-11-16. Status: accepted.
+Date: 2026-11-03, Slovak no longer a full language on 2026-11-16. Status: accepted. Since
+decision 0008 the detector of languages is a replaceable part. The lexical index builder
+detects the language of a chunk, and the chunker detects none.
 
 ## Context
 
