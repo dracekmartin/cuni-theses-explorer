@@ -1,11 +1,11 @@
-"""The folder where `explorer-batch extract` keeps the text of the current version of a thesis.
+"""Thesis texts on disk, one gzip file per thesis version.
 
-`extract` writes the texts here and deletes the ones that are no longer needed,
-`explorer-batch chunk` reads them. The catalog numbers the versions of a thesis from 1 and
-adds one whenever the DSpace record changes. Each version has its own gzip file, so a new
-version means a new file. Only this module reads and writes these files. A text goes to
-a temporary file first, which is flushed to disk and renamed, so a file under its final
-name is always whole.
+The catalog gives a thesis a new version whenever the metadata or the files of its DSpace
+record change, except for the fields of access. A corrected text therefore arrives as a new
+file, and `extract_texts`
+deletes the file of the old version. A write goes to a temporary file that is flushed and
+renamed, so a file under its final name is always complete. No other module reads or
+writes these files.
 """
 
 import gzip
@@ -23,11 +23,13 @@ _NAME = re.compile(r"(?P<id>.+)\.v(?P<version>\d+)\.txt\.gz")
 
 
 class TextStorage:
-    """Reads and writes the texts that `extract` downloads and `chunk` splits.
+    """The texts of one deployment, in the folder `texts` of its file storage.
 
     A text lies in `<files>/texts/<two hex digits>/<quoted id>.v<version>.txt.gz`, where
     `<files>` is the folder that the deployment configuration names in `files`. The two
-    digits come from a hash of the id and spread the files over 256 folders.
+    digits are the start of the SHA-256 of the id and spread the files over 256 folders.
+    For example, version 2 of `20.500.11956/184050` lies in a file named
+    `20.500.11956%2F184050.v2.txt.gz`.
     """
 
     def __init__(self, files: Path) -> None:
@@ -35,16 +37,15 @@ class TextStorage:
 
     def path_of(self, thesis_id: ThesisId, version: Version) -> Path:
         """Return the path of the text of a version, whether the file exists or not."""
-        # A handle such as 20.500.11956/184050 has a slash, which `quote` turns into %2F.
         shard = hashlib.sha256(thesis_id.encode("utf-8")).hexdigest()[:2]
+        # The slash of a handle would make a folder, so `quote` turns it into %2F.
         return self._folder / shard / f"{quote(thesis_id, safe='')}.v{version}{_SUFFIX}"
 
     def has(self, thesis_id: ThesisId, version: Version) -> bool:
-        """Return whether the text of a version is stored."""
         return self.path_of(thesis_id, version).is_file()
 
     def write(self, thesis_id: ThesisId, version: Version, content: bytes) -> None:
-        """Store the text of a version with the bytes that DSpace sent."""
+        """Store the bytes that DSpace sent, gzipped but otherwise unchanged."""
         path = self.path_of(thesis_id, version)
         path.parent.mkdir(parents=True, exist_ok=True)
         partial = path.with_name(path.name + _PARTIAL)
@@ -55,7 +56,7 @@ class TextStorage:
         partial.replace(path)
 
     def read(self, thesis_id: ThesisId, version: Version) -> str | None:
-        """Return the text of a version decoded from UTF-8 with Unix line ends, or None."""
+        """Return the text of a version decoded from UTF-8 with Unix line ends, None if missing."""
         try:
             compressed = self.path_of(thesis_id, version).read_bytes()
         except FileNotFoundError:
@@ -70,7 +71,6 @@ class TextStorage:
         self.path_of(thesis_id, version).unlink(missing_ok=True)
 
     def stored_versions(self) -> set[tuple[ThesisId, Version]]:
-        """Return the thesis id and version of every stored text."""
         found: set[tuple[ThesisId, Version]] = set()
         for path in self._folder.glob(f"*/*{_SUFFIX}"):
             match = _NAME.fullmatch(path.name)

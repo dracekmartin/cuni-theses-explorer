@@ -1,16 +1,11 @@
-"""`explorer-batch chunk` calls `chunk_texts`, which splits the stored texts into chunks.
+"""The chunks of the stored texts in PostgreSQL, one schema per chunking.
 
-Each chunking, the settings in a file of `config/chunkings/`, has its own PostgreSQL schema
-`chunks_<name>` with the tables `settings`, `versions` and `chunks`. Only this module writes
-it. The index builds, which turn the chunks into vectors for search, read the chunks from
-there.
-
-The catalog, the copy of the DSpace records in PostgreSQL, lists the texts that search
-needs, one for the current version of each public thesis. The catalog numbers the versions
-of a thesis and adds one whenever the DSpace record changes. `chunk_texts` makes the schema
-hold the chunks of exactly those texts: it deletes the chunks of a version that the catalog
-no longer lists and splits a listed text that has no chunks yet. The chunks of one version
-are written in one transaction, so a stopped run leaves no version split in half.
+The schema of a chunking, `chunks_<name>`, has the tables `settings`, `versions` and
+`chunks`. Only this module writes it, and the index builds read the chunks from it.
+`chunk_texts` makes the schema hold the chunks of exactly the texts that the catalog lists:
+it deletes the chunks of a version that the list no longer names and splits a listed text
+that has no chunks yet. The chunks of one version are written in one transaction, so
+a stopped run leaves no version split in half.
 """
 
 import logging
@@ -30,28 +25,30 @@ from explorer.texts.storage import TextStorage
 
 _logger = logging.getLogger(__name__)
 _BODY = "body"
-# The key of the settings in which a chunker that still detected the language of a chunk
-# stored the candidate languages. The languages never shaped the chunks.
+# Older chunkers detected the language of each chunk and stored the candidate languages under
+# this key of the settings. The languages never changed the split, so their chunks stay valid.
 _OLD_LANGUAGES = "languages"
 
 
 @dataclass(frozen=True, slots=True)
 class StoredChunk:
-    """A chunk of one version of a thesis as the schema of its chunking holds it."""
+    """One chunk of a thesis version, as `read_version` returns it."""
 
     chunk_id: ChunkId
-    # Where the text comes from, `body` for the text of the thesis.
+    # Where the text of the chunk comes from. So far only `body`, the text of the thesis.
     source: str
     text: str
 
 
 @dataclass(frozen=True, slots=True)
 class ChunkedVersion:
-    """The chunks of one version as one run of the chunker split it, in the order of the text.
+    """The chunks of one thesis version from one run of the chunker, in the order of the text.
 
-    A version that the chunker deletes and splits again gets new chunk ids and a new
-    `chunked_at` under the same number, for example after its text was locked and unlocked,
-    which leaves the content of the record and so its version as they were.
+    The chunker can delete a version and split it again under the same number, for example
+    when its text was locked and released again: the catalog leaves the fields of access out
+    of the content of a version, so the number stays. The new chunks get new ids and a new
+    `chunked_at`, and an index build that finds another `chunked_at` than it stored replaces
+    the entries of that version.
     """
 
     chunked_at: datetime
@@ -68,7 +65,7 @@ def list_chunked_versions(
 ) -> dict[VersionKey, datetime]:
     """Return the versions that the chunking `name` has split, each with its `chunked_at`.
 
-    Versions without chunks are included.
+    A version whose text gave no chunks is included too.
 
     Raises:
         ConfigurationError: The chunking has no schema, because no run of the chunker made it.
@@ -136,8 +133,10 @@ def chunk_texts(
     empty list deletes every chunk of the chunking. A listed text that the storage lacks
     keeps its chunks or gets none yet, so the index builds keep the vectors of a thesis
     whose file is missing. A chunking whose settings changed since its schema was made
-    raises `ConfigurationError`, because its old chunks would mix with new ones. Only the
-    key `languages`, which an older chunker stored, is dropped from the stored settings.
+    raises `ConfigurationError`, because its old chunks would mix with new ones. The
+    comparison leaves out the key `languages`, which older chunkers stored, and the run
+    removes that key from the stored settings. `counts` gets the keys `versions_deleted`,
+    `versions_chunked` and `chunks`.
     """
     with passing_failures(connection, "the chunker lost the database"):
         _create_or_check_schema(connection, chunking)
@@ -159,8 +158,8 @@ def chunk_texts(
         for key in sorted(listed.keys() - chunked):
             if stopping():
                 return False
-            # Not extracted yet, or deleted by a run of extract at the same time.
             content = storage.read(*key)
+            # Not extracted yet, or deleted by a run of extract at the same time.
             if content is None:
                 continue
             counts["chunks"] += _chunk_version(connection, chunking, listed[key], content)

@@ -1,15 +1,11 @@
-"""`explorer-batch extract` calls `extract_texts`, which downloads the texts of theses.
+"""Download of the texts that the catalog lists into `TextStorage`.
 
-The catalog, the copy of the DSpace records that `explorer-batch sync` keeps in PostgreSQL,
-lists the texts that search needs: for each public thesis, the text file that DSpace made
-from the PDF of its current version. The catalog numbers the versions of a thesis and adds
-one whenever the DSpace record changes. A deployment, one installation with its own TOML
-file in `config/deployment/`, can limit the theses to a list of ids, its scope.
-
-`extract_texts` makes `TextStorage` hold exactly those texts. It deletes a text that the
-list no longer names, such as an old version or a text that DSpace no longer hands out to
-the public, and downloads a missing one. A stopped run keeps every file it finished, and
-the next run continues with the rest.
+The catalog lists at most one text for each public thesis in the scope of the deployment:
+the text file that DSpace made from the PDF of its current version. `extract_texts` makes
+the storage hold exactly these texts. It
+deletes a text that the list no longer names, such as an old version or a text that DSpace
+no longer hands out to the public, and downloads a missing one. A stopped run keeps every
+file it finished, and the next run downloads the rest.
 """
 
 import hashlib
@@ -25,7 +21,11 @@ _logger = logging.getLogger(__name__)
 
 
 class FileSource(Protocol):
-    """What `extract_texts` downloads the files from, `DspaceClient` outside the tests."""
+    """The source of the files for `extract_texts`, in practice `DspaceClient`.
+
+    An import contract keeps `explorer.texts` from importing `explorer.harvest`, so the
+    extractor names only the method that it calls.
+    """
 
     def download(self, url: str) -> bytes | None:
         """Return the content of a file, or None when DSpace does not hand it out."""
@@ -44,9 +44,9 @@ def extract_texts(
     `texts` is the list from `explorer.catalog.texts.list_body_texts`. With None, which the
     catalog returns when it cannot name the texts to keep, the run deletes only the
     temporary files of a killed run and extracts nothing. An empty list deletes every stored
-    text. A file whose size or MD5 differs from the catalog is not stored, and the next run
-    tries it again. `counts` gets the number of texts deleted, extracted, not handed out and
-    mismatched, and the batch command saves them with the record of its run in the database.
+    text. A file whose size, or MD5 where the catalog has one, differs from the catalog is
+    not stored, and the next run tries it again. `counts` gets the keys `deleted`,
+    `extracted`, `not_handed_out` and `mismatched`.
     """
     if removed := storage.remove_partial_files():
         _logger.info("deleted %d temporary files of a killed run", removed)

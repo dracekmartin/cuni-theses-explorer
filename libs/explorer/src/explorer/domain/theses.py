@@ -38,10 +38,12 @@ class ThesisFile:
 
 
 def find_body_file(files: Iterable[ThesisFile]) -> ThesisFile | None:
-    """Return the text file that DSpace extracted from the body of the thesis, if there is one.
+    """Return the text file that DSpace extracted from the body of the thesis, or None.
 
-    The body is the PDF described as "Text práce". Only a record without such a description
-    takes the PDF with the largest text, so that a review or an attachment never stands in.
+    The body is the PDF described as "Text práce", and its text file has the name of the PDF
+    with `.txt` added. When no PDF has that description, every PDF of the record is
+    a candidate. Of the candidates with a text file, the one with the largest text wins, so
+    that the thesis wins over a shorter review or attachment.
     """
     files = tuple(files)
     pdfs = [f for f in files if f.bundle == "ORIGINAL" and f.format == "application/pdf"]
@@ -100,7 +102,10 @@ class ThesisAccess:
 
 @dataclass(frozen=True, slots=True)
 class BodyText:
-    """The text file that DSpace extracted from the body of a public version of a thesis."""
+    """The text file that DSpace extracted from the body PDF of a public thesis version.
+
+    `size` and `md5` come from the catalog, and `md5` is None when DSpace gave none.
+    """
 
     thesis_id: ThesisId
     version: Version

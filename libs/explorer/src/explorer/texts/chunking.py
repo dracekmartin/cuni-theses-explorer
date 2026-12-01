@@ -1,12 +1,12 @@
-"""How `explorer-batch chunk` splits a text into chunks.
+"""The split of a text into chunks, and the settings of a chunking that drive it.
 
-A chunk is a passage of a thesis that search turns into a vector and ranks on its own. The
-split repeats the setup bge-m3-semantic of `experiments/05-search-v1` (a setup is one
-configured way to search), so a comparison with the results of that experiment uses the
-same chunks, except that the split drops control characters, which changes the chunks of
-285 of the 5,029 texts of v1. A sentence ends with a full stop, an exclamation mark or
-a question mark followed by whitespace. Sentences join into chunks up to a limit of
-characters, and a sentence longer than the limit is cut at the limit.
+The split repeats the setup bge-m3-semantic of `experiments/05-search-v1`, so a comparison
+with the results of that experiment uses the same chunks. It differs in one point: control
+characters leave the text before the split, which changes the chunks of 285 of the 5,029
+texts of v1.
+A sentence ends with a full stop, an exclamation mark or a question mark followed by
+whitespace. Sentences join into chunks up to a limit of characters, and a sentence longer
+than the limit is cut at the limit.
 """
 
 import re
@@ -51,7 +51,8 @@ def split_text(text: str, max_chars: int) -> list[str]:
 
     Control characters of C0 other than tab, line feed and carriage return leave the text
     first: those that Python counts as whitespace become a space and the others are deleted.
-    A text without them splits as it is.
+    A text without them splits as it is. For example, `"One. Two three. Four!"` with
+    `max_chars` 16 gives `["One. Two three.", "Four!"]`.
     """
     text = _OTHER_CONTROLS.sub("", _SPACING_CONTROLS.sub(" ", text))
     chunks: list[str] = []
