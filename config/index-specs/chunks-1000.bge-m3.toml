@@ -1,0 +1,8 @@
+# The body chunks of sentences_1000 embedded by BGE-M3, like the setup bge-m3-semantic of
+# experiment 05.
+name = "chunks-1000.bge-m3"
+builder = "index.dense.v1"
+chunking = "sentences_1000"
+
+[encoder]
+name = "embed.bge-m3.v1"

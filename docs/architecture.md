@@ -110,7 +110,8 @@ Each schema of the database has one writer:
 | --- | --- | --- |
 | `catalog` | batch tools (synchronization, text extraction, records of runs) | theses, versions, metadata, supervisors, twin groups, extracted texts, access status, runs of batch commands |
 | `chunks_<chunking>` | batch tools (chunking) | the chunks of one chunking, shared by every index build that uses it |
-| `index_<build>` | batch tools (index builds and imports) | one schema per index build: its manifest, vectors and their index, lexical postings or sparse weights |
+| `indexes` | batch tools (index builds and imports) | the list of index builds with the spec each started with and its manifest |
+| `index_<build>` | batch tools (index builds and imports) | one schema per index build: vectors and their index, lexical postings or sparse weights |
 | `artifacts` | batch tools (map builds) | thesis vectors, neighbor graph with the chunk pairs of its edges, versions of the topic map with clusters and labels |
 | `cache` | API | search results for a few minutes, overviews, explanations |
 
@@ -608,6 +609,16 @@ registry. An index build is one built instance in its
 own schema `index_<build>`, with a manifest: the spec, the model and its revision, the
 snapshot the build covers, counts, and where and when it was built.
 
+An index spec is a file in `config/index-specs/`, such as `chunks-1000.bge-m3.toml`, with
+its name, its builder and the parameters of the builder. The table `indexes.builds` lists
+the builds of every spec, and `explorer.indexes.builds` reads and writes it. The row of
+a build holds its manifest: the spec that the build started with, whose encoder pins the
+model and its revision by its registered name, and from the last finished run the
+snapshot, the numbers of chunks and theses, the computer and the time. The manifest of
+a dense build also keeps the reference outputs of its encoder (section 7.8). A spec whose
+builder or parameters change needs a new name. The current build of a spec is its newest
+build with a finished run, so a new build replaces the old one only after its first run.
+
 Every builder keeps the same contract:
 
 - It asks the catalog what changed since its last build: new and changed versions to add,
@@ -1007,7 +1018,7 @@ never serves a result whose sources changed.
 | --- | --- | --- |
 | version of a thesis | the metadata and files of a record as the harvester saw them | the catalog, every chunk and index entry (section 4.2) |
 | snapshot | the state of the catalog after one finished harvest | the catalog, the manifests of index builds, map versions |
-| manifest of an index build | the index spec, the model and its revision, the snapshot the build covers, counts, where and when it was built | the schema `index_<build>` |
+| manifest of an index build | the index spec, the model and its revision, the snapshot the build covers, counts, where and when it was built | the table `indexes.builds` |
 | fingerprint | a setup with its index builds and their snapshots, or the configuration of the overview or of explanations | the results files of TREC runs, the keys of the caches of results, overviews and explanations |
 | version of the evaluation set | the corpus, the queries and the judgments | `eval/`, frozen once a result was reported against it. `eval/README.md` names the parts that stay open, such as the dev part of v2 |
 
