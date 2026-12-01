@@ -13,7 +13,10 @@ from explorer.registry import Registry
 
 
 class CurrentBuilds:
-    """Finds the current build of an index spec in PostgreSQL and returns an index over it.
+    """Looks up the current build of an index spec in PostgreSQL and opens an index over it.
+
+    Each call of `find_dense_index` reads `indexes.builds` again, so it finds a build that
+    became current after the instance was made.
 
     With `exact` every `DenseIndex` compares the query with all its entries instead of
     using HNSW, which gives the same ranking on every run at the cost of time.

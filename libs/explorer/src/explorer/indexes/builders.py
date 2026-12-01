@@ -36,10 +36,11 @@ class IndexChanges:
 class IndexBuilder(Protocol):
     """Keeps the entries of one index build in step with the chunks of its chunking.
 
-    A builder writes in batches, each in one transaction, and a batch can end inside
-    a version. A run can stop between two batches, and the next run continues from the
-    changes that are left. Two runs of one build at once would write the same entries, so
-    the caller runs one at a time, as the lock of a batch command does.
+    A builder works in units, each in one transaction, such as a batch of entries that can
+    end inside a version, or the HNSW index of the vectors after the last batch of a new
+    dense build. A run can stop between two units, and the next run continues with the units
+    that are left. Two runs of one build at once would write the same entries, so the caller
+    runs one at a time, as the lock of a batch command does.
     """
 
     @property

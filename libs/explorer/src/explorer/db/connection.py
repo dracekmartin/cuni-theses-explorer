@@ -36,7 +36,11 @@ type DatabaseConnection = Connection[TupleRow]
 
 
 class DatabaseConfig(ConfigModel):
-    """Where the database is. The password comes from the environment, never from a file."""
+    """The table `[database]` of a deployment file.
+
+    It says where the database is, and sets the timeouts and the pool of the connections and
+    the limits of index builds. The password comes from the environment, never from a file.
+    """
 
     # libpq would fill an empty value from the environment or its own defaults.
     host: str = Field(min_length=1)

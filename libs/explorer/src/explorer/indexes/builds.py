@@ -22,7 +22,7 @@ from explorer.models.reference import ReferenceOutputs
 
 
 class Manifest(ConfigModel):
-    """What the last finished run of a build covered, as JSON in `indexes.builds.manifest`."""
+    """A summary of a build after its last finished run, as JSON in `indexes.builds.manifest`."""
 
     # 1 after the first finished run, then one more after each finished run that found the
     # entries changed since the last manifest, also by a run that stopped or died before it.

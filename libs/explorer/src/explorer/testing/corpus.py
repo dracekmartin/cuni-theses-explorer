@@ -125,7 +125,7 @@ class SyntheticCorpus:
         _synchronize(self.database, self.fake, full=full)
 
     def chunk(self) -> None:
-        """Store and delete texts and chunks as the catalog lists them, as `extract` does."""
+        """Store and delete texts and chunks, as `explorer-batch extract` and `chunk` do."""
         _extract_and_chunk(self.database, self.fake, self._files)
 
     def build_index(self) -> None:
