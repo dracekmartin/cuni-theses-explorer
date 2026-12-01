@@ -5,10 +5,9 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from explorer.domain import ConfigurationError, Language
-from explorer.texts.chunking import detect_language, load_chunking, split_text
+from explorer.domain import ConfigurationError
+from explorer.texts.chunking import load_chunking, split_text
 
-_LANGUAGES = (Language.CS, Language.SK, Language.EN)
 _PIECES = st.sampled_from(
     ["Věta", "slovo", " ", "  ", "\n", "\n\n", "\t", ". ", "! ", "? ", ".", "a.b", "...", "x" * 40]
 )
@@ -82,42 +81,14 @@ def test_text_without_a_visible_character_has_no_chunk(text: str) -> None:
     assert split_text(text, 10) == []
 
 
-@pytest.mark.parametrize(
-    ("text", "expected"),
-    [
-        ("Práce se zabývá vlivem teploty na růst rostlin v horských oblastech.", Language.CS),
-        ("Práca sa zaoberá vplyvom teploty na rast rastlín v horských oblastiach.", Language.SK),
-        ("The thesis studies how temperature affects the growth of plants.", Language.EN),
-        ("Tabulka 3 shows the results of the second group. Výsledky jsou zde.", Language.EN),
-    ],
-)
-def test_language_of_a_chunk_written_in_it(text: str, expected: Language) -> None:
-    assert detect_language(text, _LANGUAGES) is expected
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "Die Arbeit untersucht den Einfluss der Temperatur auf das Wachstum.",
-        "12 34 56 7.8 9",
-        "Úvod",
-        "",
-    ],
-    ids=["other-language", "numbers", "czech-or-slovak", "empty"],
-)
-def test_chunk_without_a_clear_language_has_none(text: str) -> None:
-    assert detect_language(text, _LANGUAGES) is None
-
-
 def test_chunking_of_the_repository_loads() -> None:
     path = Path(__file__).parents[4] / "config" / "chunkings" / "sentences_1000.toml"
     chunking = load_chunking(path)
     assert chunking.max_chars == 1000
-    assert chunking.languages == _LANGUAGES
 
 
 def test_chunking_in_a_file_of_another_name_is_refused(tmp_path: Path) -> None:
     path = tmp_path / "other.toml"
-    path.write_text('name = "body"\nmax_chars = 500\nlanguages = ["cs"]\n', encoding="utf-8")
+    path.write_text('name = "body"\nmax_chars = 500\n', encoding="utf-8")
     with pytest.raises(ConfigurationError, match=r"name the file body\.toml"):
         load_chunking(path)

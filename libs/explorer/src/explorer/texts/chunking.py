@@ -1,4 +1,4 @@
-"""How `explorer-batch chunk` splits a text into chunks and finds the language of each chunk.
+"""How `explorer-batch chunk` splits a text into chunks.
 
 A chunk is a passage of a thesis that search turns into a vector and ranks on its own. The
 split repeats the setup bge-m3-semantic of `experiments/05-search-v1` (a setup is one
@@ -15,8 +15,7 @@ from pathlib import Path
 from pydantic import Field
 
 from explorer.config import ConfigModel, load_toml
-from explorer.domain import ConfigurationError, Language
-from explorer.texts.languages import detect_language_and_share
+from explorer.domain import ConfigurationError
 
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 # Control characters of C0 other than tab, line feed and carriage return. PostgreSQL refuses
@@ -37,7 +36,6 @@ class ChunkingConfig(ConfigModel):
 
     name: str = Field(pattern=r"^[a-z][a-z0-9_]{0,40}$")
     max_chars: int = Field(ge=100, le=10_000)
-    languages: tuple[Language, ...] = Field(min_length=1)
 
 
 def load_chunking(path: Path) -> ChunkingConfig:
@@ -74,11 +72,3 @@ def split_text(text: str, max_chars: int) -> list[str]:
     if current:
         chunks.append(current)
     return chunks
-
-
-def detect_language(text: str, languages: tuple[Language, ...]) -> Language | None:
-    """Return the language of a chunk among `languages` or None, by `detect_language_and_share`.
-
-    Queries get their language by the same rule.
-    """
-    return detect_language_and_share(text, languages)[0]

@@ -14,7 +14,6 @@ from explorer.catalog.runs import Outcome, finish_run, start_run
 from explorer.catalog.sync import synchronize
 from explorer.catalog.texts import list_body_texts
 from explorer.db.connection import DatabaseConfig, connect
-from explorer.domain import Language
 from explorer.harvest.dspace import DspaceClient
 from explorer.indexes import dense
 from explorer.indexes.builds import find_or_start_build
@@ -30,11 +29,8 @@ from explorer.texts.chunking import ChunkingConfig
 from explorer.texts.extractor import extract_texts
 from explorer.texts.storage import TextStorage
 
-CORPUS_CHUNKING = ChunkingConfig(name="corpus", max_chars=100, languages=(Language.CS, Language.EN))
-"""A chunking with short chunks, so that the text of one synthetic thesis gives several.
-
-English is among its languages, because one of `TOPIC_THESES` is written in English.
-"""
+CORPUS_CHUNKING = ChunkingConfig(name="corpus", max_chars=100)
+"""A chunking with short chunks, so that the text of one synthetic thesis gives several."""
 
 CORPUS_INDEX = IndexSpec.model_validate(
     {

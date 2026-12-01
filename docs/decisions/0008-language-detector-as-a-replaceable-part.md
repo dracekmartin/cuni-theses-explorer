@@ -53,11 +53,11 @@ dense builder does not read it.
 - A setup can name another detector for its queries than its lexical index spec names for
   the chunks. The fusion then compares languages of two rules. Whether the setup loader
   refuses that is decided with the lexical builder.
-- When the chunker stops writing a language, the key `languages` of a chunking loses its
-  use, and the chunks of the schemas made before keep their column of languages. The
-  chunker compares the settings of a chunking with those stored with its chunks, so
-  a chunking without the key would not fit the schema made with it. How the chunker deals
-  with the key and the column is decided with that change.
+- On 2026-12-01 the chunker stopped writing a language, and the key `languages` of
+  a chunking lost its use. The chunker compares the settings of a chunking with those
+  stored with its chunks, so it leaves this one key out of the comparison. On its next run
+  it drops the key and the column `language` of a schema made before, and the chunks, with
+  their ids and texts, stay valid for the dense builds.
 
 ## Alternatives considered
 

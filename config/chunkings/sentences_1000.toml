@@ -2,4 +2,3 @@
 # setup bge-m3-semantic of experiment 05. The schema chunks_sentences_1000 holds them.
 name = "sentences_1000"
 max_chars = 1000
-languages = ["cs", "sk", "en"]

@@ -698,15 +698,17 @@ catalog and deletes the texts that the catalog no longer lists. DSpace UK sends 
 of a file in OAI on to its form with `/handle/`, and a locked file ends on the HTML page
 of the login.
 
-A chunking is a file in `config/chunkings/` with its name, its limit of characters and its
-languages. The chunker makes the schema of a chunking with the tables `versions` and
+A chunking is a file in `config/chunkings/` with its name and its limit of characters. The
+chunker makes the schema of a chunking with the tables `versions` and
 `chunks` and keeps the settings of the chunking there, so a changed chunking needs a new
 name. The first chunking, `sentences_1000`, splits texts as the setup bge-m3-semantic of
 experiment 05: at whitespace after a full stop, an exclamation mark or a question mark,
 with sentences joined up to 1,000 characters and a longer sentence cut at the limit. The
-chunker still writes a language with each chunk, which no part of the search reads.
-Decision [0008](decisions/0008-language-detector-as-a-replaceable-part.md) moves the
-language of a chunk to the lexical builder.
+chunker writes no language, because decision
+[0008](decisions/0008-language-detector-as-a-replaceable-part.md) leaves the language of
+a chunk to the lexical builder. A schema that the chunker made while it still wrote one
+loses its column `language` and the key `languages` of its stored settings on the next run
+of the chunker, and its chunks stay as they are.
 
 #### Index builds
 

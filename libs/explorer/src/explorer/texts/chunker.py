@@ -25,11 +25,14 @@ from psycopg.types.json import Jsonb
 
 from explorer.db.connection import passing_failures
 from explorer.domain import BodyText, ChunkId, ConfigurationError, ThesisId, Version, VersionKey
-from explorer.texts.chunking import ChunkingConfig, detect_language, split_text
+from explorer.texts.chunking import ChunkingConfig, split_text
 from explorer.texts.storage import TextStorage
 
 _logger = logging.getLogger(__name__)
 _BODY = "body"
+# The key of the settings in which a chunker that still detected the language of a chunk
+# stored the candidate languages. The languages never shaped the chunks.
+_OLD_LANGUAGES = "languages"
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,7 +136,8 @@ def chunk_texts(
     empty list deletes every chunk of the chunking. A listed text that the storage lacks
     keeps its chunks or gets none yet, so the index builds keep the vectors of a thesis
     whose file is missing. A chunking whose settings changed since its schema was made
-    raises `ConfigurationError`, because its old chunks would mix with new ones.
+    raises `ConfigurationError`, because its old chunks would mix with new ones. Only the
+    key `languages`, which an older chunker stored, is dropped from the stored settings.
     """
     with passing_failures(connection, "the chunker lost the database"):
         _create_or_check_schema(connection, chunking)
@@ -190,22 +194,39 @@ def _create_or_check_schema(connection: Connection[TupleRow], chunking: Chunking
                 " id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,"
                 " thesis_id text NOT NULL, version integer NOT NULL,"
                 " source text NOT NULL CHECK (source IN ('body')),"
-                " position integer NOT NULL, language text, text text NOT NULL,"
+                " position integer NOT NULL, text text NOT NULL,"
                 " FOREIGN KEY (thesis_id, version) REFERENCES {}.versions ON DELETE CASCADE,"
                 " UNIQUE (thesis_id, version, source, position))"
             ).format(name, name)
         )
+        # A schema made while the chunker still detected the language of a chunk has the
+        # column `language`, which nothing reads. The drop runs only when the column is
+        # there, because ALTER TABLE locks out every reader of the chunks, such as an export
+        # that reads them in one long transaction.
+        found = connection.execute(
+            "SELECT 1 FROM information_schema.columns"
+            " WHERE table_schema = %s AND table_name = 'chunks' AND column_name = 'language'",
+            (schema_of_chunking(chunking.name),),
+        ).fetchone()
+        if found is not None:
+            connection.execute(sql.SQL("ALTER TABLE {}.chunks DROP COLUMN language").format(name))
         stored = connection.execute(
             sql.SQL("SELECT chunking FROM {}.settings").format(name)
         ).fetchone()
-        if stored is None:
+        kept = None if stored is None else dict(stored[0])
+        if kept is not None:
+            kept.pop(_OLD_LANGUAGES, None)
+            if kept != settings:
+                raise ConfigurationError(
+                    f"chunking {chunking.name} differs from its chunks, give it a new name"
+                )
+        if stored is None or stored[0] != settings:
             connection.execute(
-                sql.SQL("INSERT INTO {}.settings (chunking) VALUES (%s)").format(name),
+                sql.SQL(
+                    "INSERT INTO {}.settings (chunking) VALUES (%s)"
+                    " ON CONFLICT (only_row) DO UPDATE SET chunking = excluded.chunking"
+                ).format(name),
                 (Jsonb(settings),),
-            )
-        elif stored[0] != settings:
-            raise ConfigurationError(
-                f"chunking {chunking.name} differs from its chunks, give it a new name"
             )
 
 
@@ -236,18 +257,11 @@ def _chunk_version(
         with connection.cursor() as cursor:
             cursor.executemany(
                 sql.SQL(
-                    "INSERT INTO {}.chunks (thesis_id, version, source, position, language, text)"
-                    " VALUES (%s, %s, %s, %s, %s, %s)"
+                    "INSERT INTO {}.chunks (thesis_id, version, source, position, text)"
+                    " VALUES (%s, %s, %s, %s, %s)"
                 ).format(name),
                 [
-                    (
-                        text.thesis_id,
-                        text.version,
-                        _BODY,
-                        position,
-                        detect_language(piece, chunking.languages),
-                        piece,
-                    )
+                    (text.thesis_id, text.version, _BODY, position, piece)
                     for position, piece in enumerate(pieces)
                 ],
             )

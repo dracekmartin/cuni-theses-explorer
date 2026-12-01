@@ -10,7 +10,7 @@ from explorer_batch.cli import EXIT_CONFIGURATION, main
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures("clean_environment")]
 
-_CHUNKING = 'name = "test"\nmax_chars = 100\nlanguages = ["cs", "en"]\n'
+_CHUNKING = 'name = "test"\nmax_chars = 100\n'
 
 
 def _config(tmp_path: Path, database: DatabaseConfig, dspace: str, *, files: bool = True) -> Path:

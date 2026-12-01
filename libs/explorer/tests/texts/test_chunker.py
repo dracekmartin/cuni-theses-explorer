@@ -3,9 +3,10 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from psycopg.types.json import Jsonb
 
 from explorer.db.connection import DatabaseConfig, connect
-from explorer.domain import BodyText, ConfigurationError, Language, ThesisId, Version
+from explorer.domain import BodyText, ConfigurationError, ThesisId, Version
 from explorer.testing.database import TEST_PASSWORD
 from explorer.texts.chunker import chunk_texts, list_chunked_versions, read_version
 from explorer.texts.chunking import ChunkingConfig
@@ -13,7 +14,7 @@ from explorer.texts.storage import TextStorage
 
 pytestmark = pytest.mark.db
 
-_CHUNKING = ChunkingConfig(name="test", max_chars=100, languages=(Language.CS, Language.EN))
+_CHUNKING = ChunkingConfig(name="test", max_chars=100)
 _CZECH = "Práce se zabývá vlivem teploty na růst rostlin v horských oblastech."
 _ENGLISH = "The thesis studies how temperature affects the growth of plants."
 
@@ -42,26 +43,83 @@ def _chunk(
     return finished, counts
 
 
-def _chunks(database: DatabaseConfig) -> list[tuple[str, int, int, str | None, str]]:
+def _chunks(database: DatabaseConfig) -> list[tuple[str, int, int, str]]:
     with connect(database, TEST_PASSWORD) as connection:
         return connection.execute(
-            "SELECT thesis_id, version, position, language, text FROM chunks_test.chunks"
+            "SELECT thesis_id, version, position, text FROM chunks_test.chunks"
             " ORDER BY thesis_id, version, position"
         ).fetchall()
 
 
-def test_texts_are_split_into_chunks_with_their_language(
-    database: DatabaseConfig, tmp_path: Path
-) -> None:
+def test_texts_are_split_into_chunks(database: DatabaseConfig, tmp_path: Path) -> None:
     text = _text(1)
     storage = _storage(tmp_path, {text: f"{_CZECH} {_ENGLISH}"})
     finished, counts = _chunk(database, storage, [text])
     assert finished
-    assert _chunks(database) == [
-        ("fake-0001", 1, 0, "cs", _CZECH),
-        ("fake-0001", 1, 1, "en", _ENGLISH),
-    ]
+    assert _chunks(database) == [("fake-0001", 1, 0, _CZECH), ("fake-0001", 1, 1, _ENGLISH)]
     assert counts["chunks"] == 2
+
+
+def test_schema_made_with_languages_keeps_its_chunks_and_loses_the_languages(
+    database: DatabaseConfig, tmp_path: Path
+) -> None:
+    # The schema as the chunker made it while it still detected the language of a chunk.
+    old_settings = {"name": "test", "max_chars": 100, "languages": ["cs", "en"]}
+    with connect(database, TEST_PASSWORD) as connection:
+        for statement in (
+            "CREATE SCHEMA chunks_test",
+            "CREATE TABLE chunks_test.settings (only_row boolean PRIMARY KEY DEFAULT true"
+            " CHECK (only_row), chunking jsonb NOT NULL)",
+            "CREATE TABLE chunks_test.versions (thesis_id text NOT NULL, version integer NOT NULL,"
+            " chunks integer NOT NULL, chunked_at timestamptz NOT NULL DEFAULT now(),"
+            " PRIMARY KEY (thesis_id, version))",
+            "CREATE TABLE chunks_test.chunks (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,"
+            " thesis_id text NOT NULL, version integer NOT NULL,"
+            " source text NOT NULL CHECK (source IN ('body')), position integer NOT NULL,"
+            " language text, text text NOT NULL,"
+            " FOREIGN KEY (thesis_id, version) REFERENCES chunks_test.versions ON DELETE CASCADE,"
+            " UNIQUE (thesis_id, version, source, position))",
+            "INSERT INTO chunks_test.versions (thesis_id, version, chunks)"
+            " VALUES ('fake-0001', 1, 1)",
+        ):
+            connection.execute(statement)
+        connection.execute(
+            "INSERT INTO chunks_test.settings (chunking) VALUES (%s)", (Jsonb(old_settings),)
+        )
+        connection.execute(
+            "INSERT INTO chunks_test.chunks (thesis_id, version, source, position, language, text)"
+            " VALUES ('fake-0001', 1, 'body', 0, 'cs', %s)",
+            (_CZECH,),
+        )
+    storage = _storage(tmp_path, {_text(1): _CZECH, _text(2): _ENGLISH})
+    finished, counts = _chunk(database, storage, [_text(1), _text(2)])
+    assert finished
+    assert counts["versions_chunked"] == 1
+    assert _chunks(database) == [("fake-0001", 1, 0, _CZECH), ("fake-0002", 1, 0, _ENGLISH)]
+    with connect(database, TEST_PASSWORD) as connection:
+        stored = connection.execute("SELECT chunking FROM chunks_test.settings").fetchone()
+        column = connection.execute(
+            "SELECT 1 FROM information_schema.columns"
+            " WHERE table_schema = 'chunks_test' AND column_name = 'language'"
+        ).fetchone()
+    assert stored == ({"name": "test", "max_chars": 100},)
+    assert column is None
+
+
+def test_chunking_does_not_wait_for_a_reader_of_its_chunks(
+    database: DatabaseConfig, tmp_path: Path
+) -> None:
+    storage = _storage(tmp_path, {_text(1): _CZECH, _text(2): _ENGLISH})
+    _chunk(database, storage, [_text(1)])
+    with connect(database, TEST_PASSWORD) as reader, reader.transaction():
+        reader.execute("SELECT count(*) FROM chunks_test.chunks").fetchone()
+        with connect(database, TEST_PASSWORD) as connection:
+            # A lock that the reader holds fails the run after a second instead of a hang.
+            connection.execute("SET lock_timeout = '1s'")
+            finished = chunk_texts(
+                connection, _CHUNKING, storage, [_text(1), _text(2)], lambda: False, Counter()
+            )
+    assert finished
 
 
 def test_chunks_of_versions_the_catalog_no_longer_lists_are_deleted(
@@ -218,4 +276,4 @@ def test_text_with_nul_bytes_is_chunked_without_them(
     # PostgreSQL refuses NUL in a text column, and some texts from DSpace hold it.
     storage = _storage(tmp_path, {_text(1): "První\x00 věta textu. Druhá\x01 věta."})
     assert _chunk(database, storage, [_text(1)])[0]
-    assert [row[4] for row in _chunks(database)] == ["První věta textu. Druhá věta."]
+    assert [row[3] for row in _chunks(database)] == ["První věta textu. Druhá věta."]
