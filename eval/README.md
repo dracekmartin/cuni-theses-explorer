@@ -154,6 +154,16 @@ the run path, the pipeline and the cost; `score.py` adds `eval_version` and `met
 The pipeline keys are the stages of the experiment card in `experiments/TEMPLATE.md`.
 A stage the setup does not use is `null`.
 
+The evaluation tool of the application, `explorer-eval`, writes its results files to
+`results/<version>/<setup>.json` in the root of the repository, such as
+`results/v2/dev/bge-m3-dense.json`, and git keeps them. Its runs lie in
+`data/runs/explorer-eval/<version>/<setup>.run`, so runs over different versions do not
+overwrite each other. Its pipeline holds the steps of the setup with their parameters and
+the index build of each index spec. Its cost holds the median and the 95th percentile of
+the query times and the median time of each stage of the search, without the cost of the
+index. The results file adds the fingerprint of the setup and the queries that the query
+safety check refused, which have no lines in the run.
+
 ## Usage
 
 Planned interface of the scripts, which are in preparation:

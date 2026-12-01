@@ -3,10 +3,15 @@ name = "explorer-eval"
 version = "0.1.0"
 description = "Runs search setups over an evaluation set and scores the TREC runs."
 requires-python = "==3.13.*"
-dependencies = ["explorer"]
+dependencies = [
+    "explorer",
+    "pydantic>=2.14.2",
+]
 
 [project.optional-dependencies]
-local-models = ["explorer-models-local"]
+# The adapters need torch, which explorer-models-local brings only through one of its extras.
+# The CUDA build comes from the group experiments of the workspace, which conflicts with cpu.
+local-models = ["explorer-models-local[cpu]"]
 
 [tool.uv.sources]
 explorer = { workspace = true }

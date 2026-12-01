@@ -358,17 +358,20 @@ version = "0.1.0"
 source = { editable = "apps/explorer-eval" }
 dependencies = [
     { name = "explorer" },
+    { name = "pydantic" },
 ]
 
 [package.optional-dependencies]
 local-models = [
     { name = "explorer-models-local" },
+    { name = "explorer-models-local", extra = ["cpu"], marker = "extra == 'extra-21-explorer-models-local-cpu'" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "explorer", editable = "libs/explorer" },
-    { name = "explorer-models-local", marker = "extra == 'local-models'", editable = "libs/explorer-models-local" },
+    { name = "explorer-models-local", extras = ["cpu"], marker = "extra == 'local-models'", editable = "libs/explorer-models-local" },
+    { name = "pydantic", specifier = ">=2.14.2" },
 ]
 provides-extras = ["local-models"]
 

@@ -882,6 +882,17 @@ drawn.
   index builds of the set from files (section 6.1). How long that takes, the scaling test
   shows.
 
+In the code, `explorer_eval.runs` searches each query of `eval/<version>/queries.jsonl`
+through the platform wrapper and keeps at most 100 theses per query. It writes the TREC run
+to `data/runs/explorer-eval/<version>/<setup>.run` and the results file to
+`results/<version>/<setup>.json`, which git keeps. The results file holds the settings of
+the setup, its index builds, the fingerprint, the median and the 95th percentile of the
+query times, the median time of each stage of the trace, and the queries that the query
+safety check refused. Until the last query, each answered query is a line of a progress
+file, so a stopped run continues with the next query. A run that cannot read the progress
+file, or finds one of another fingerprint or of other queries, starts again, so a run never
+mixes two index builds.
+
 ### 5.5 An overview
 
 ![Runtime of an overview](diagrams/runtime-overview.svg)
