@@ -1,5 +1,6 @@
 import logging
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from dataclasses import replace
 from typing import override
 
 import pytest
@@ -11,6 +12,7 @@ from explorer.domain import ThesisAccess, ThesisId
 from explorer.search.platform import PlatformWrapper
 from explorer.search.visibility import AccessLookup
 from explorer.testing.fake_access import FakeAccess
+from explorer.testing.fake_cards import FakeCards, fake_card
 from explorer.testing.fake_index import FakeChunk
 from explorer_api.app import create_app
 from explorer_api.logs import QUERIES, REQUEST_ID, RequestIdFilter, configure_logging
@@ -131,11 +133,13 @@ def test_records_of_one_request_carry_its_id(
     assert first[0][1] not in {None, "-", second[0][1]}
 
 
-def test_server_gets_the_request_id_with_an_exception(platform: PlatformWrapper) -> None:
+def test_server_gets_the_request_id_with_an_exception(
+    platform: PlatformWrapper, cards: FakeCards, dspace_address: str
+) -> None:
     def broken(_ids: Collection[ThesisId]) -> dict[ThesisId, ThesisAccess]:
         raise ValueError("fake impossible state")
 
-    app = create_app(lambda: PlatformWrapper(platform.setup, broken))
+    app = create_app(lambda: PlatformWrapper(platform.setup, broken), cards, dspace_address)
     seen: list[str | None] = []
 
     # Stands in for uvicorn, which logs the traceback of a 500 after the application.
@@ -153,10 +157,13 @@ def test_server_gets_the_request_id_with_an_exception(platform: PlatformWrapper)
 def test_query_and_thesis_text_never_reach_the_general_log(
     client_with: ClientFactory,
     platform_over: PlatformFactory,
+    cards: FakeCards,
     general: pytest.LogCaptureFixture,
     queries: _Records,
 ) -> None:
     chunks = [FakeChunk(1, "fake-0001", f"Ukládání energie do baterií {_MARKER}.")]
+    card = replace(fake_card("fake-0001"), title=f"Název {_MARKER}", authors=(_MARKER,))
+    cards.set("fake-0001", card)
     client = client_with(platform_over(chunks, FakeAccess("fake-0001")))
     found = client.get("/v1/search", params={"q": f"energie {_MARKER}"})
     refused = client.get("/v1/search", params={"q": _MARKER, "limit": _MARKER})

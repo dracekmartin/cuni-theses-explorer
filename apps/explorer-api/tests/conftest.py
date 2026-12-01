@@ -15,6 +15,7 @@ from explorer.search.platform import PlatformWrapper
 from explorer.search.setups import load_setup
 from explorer.search.visibility import AccessLookup
 from explorer.testing.fake_access import FakeAccess
+from explorer.testing.fake_cards import FakeCards
 from explorer.testing.fake_index import (
     SAMPLE_CHUNKS,
     FakeChunk,
@@ -37,6 +38,16 @@ def access() -> FakeAccess:
 
 
 @pytest.fixture
+def cards() -> FakeCards:
+    return FakeCards(*{chunk.thesis_id for chunk in SAMPLE_CHUNKS})
+
+
+@pytest.fixture
+def dspace_address() -> str:
+    return "https://dspace.fake.test"
+
+
+@pytest.fixture
 def platform_over() -> PlatformFactory:
     def build(chunks: Sequence[FakeChunk], access: AccessLookup) -> PlatformWrapper:
         registry = builtin_registry()
@@ -53,12 +64,13 @@ def platform(platform_over: PlatformFactory, access: FakeAccess) -> PlatformWrap
 
 
 @pytest.fixture
-def client_with() -> Iterator[ClientFactory]:
+def client_with(cards: FakeCards, dspace_address: str) -> Iterator[ClientFactory]:
     clients: list[TestClient] = []
 
     def build(platform: PlatformWrapper) -> TestClient:
+        app = create_app(lambda: platform, cards, dspace_address)
         # A 500 comes back as an answer, as a client sees it, not as an exception.
-        client = TestClient(create_app(lambda: platform), raise_server_exceptions=False)
+        client = TestClient(app, raise_server_exceptions=False)
         clients.append(client)
         return client
 

@@ -1,4 +1,5 @@
 from collections.abc import Callable, Collection
+from dataclasses import astuple
 from typing import get_args, override
 
 import pytest
@@ -17,6 +18,7 @@ from explorer.search.platform import PlatformWrapper
 from explorer.search.searcher import SearchResult
 from explorer.search.setups import LoadedSetup
 from explorer.search.visibility import AccessLookup
+from explorer.testing.fake_cards import FakeCards, fake_card
 from explorer_api.app import SearchResponse, UiLanguage, create_app
 
 _QUERY = "sluneční energie v bateriích"
@@ -59,6 +61,31 @@ def test_result_names_the_fingerprint_of_the_setup(
     client: TestClient, platform: PlatformWrapper
 ) -> None:
     assert _search(client, q=_QUERY).fingerprint == platform.setup.fingerprint
+
+
+def test_each_thesis_carries_its_card_and_the_link_to_dspace(
+    client: TestClient, dspace_address: str
+) -> None:
+    theses = _search(client, q=_QUERY).theses
+    assert len(theses) > 1
+    for thesis in theses:
+        shown = (
+            thesis.title,
+            thesis.title_language,
+            tuple(thesis.authors),
+            thesis.year,
+            thesis.faculty,
+            thesis.thesis_type,
+            thesis.defence_status,
+        )
+        assert shown == astuple(fake_card(thesis.thesis_id))
+        assert thesis.dspace_url == f"{dspace_address}/handle/{thesis.thesis_id}"
+
+
+def test_thesis_without_a_card_answers_500(client: TestClient, cards: FakeCards) -> None:
+    cards.forget("fake-0001")
+    response = client.get("/v1/search", params={"q": _QUERY})
+    assert response.status_code == 500
 
 
 def test_limit_caps_the_number_of_theses(client: TestClient) -> None:
@@ -148,9 +175,10 @@ def test_programming_error_answers_500_with_a_general_message(
 
 @pytest.mark.parametrize("error", [ValueError("fake state"), ExplorerError("fake base")])
 def test_error_without_its_own_answer_reaches_the_server(
-    platform: PlatformWrapper, error: Exception
+    platform: PlatformWrapper, cards: FakeCards, dspace_address: str, error: Exception
 ) -> None:
     failing = _with_catalog_raising(platform, error)
+    app = create_app(lambda: failing, cards, dspace_address)
     # The test client raises what the application passes on to the server.
-    with TestClient(create_app(lambda: failing)) as client, pytest.raises(type(error)):
+    with TestClient(app) as client, pytest.raises(type(error)):
         client.get("/v1/search", params={"q": _QUERY})

@@ -11,15 +11,24 @@ import json
 import logging
 import secrets
 import time
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
 from importlib.metadata import version
 from typing import Annotated, Literal
 
 from fastapi import FastAPI, Query, Request, Response
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from explorer.domain import ConfigurationError, InvalidRequest, Language, NotFound, Unavailable
+from explorer.catalog.sync import Card
+from explorer.domain import (
+    ConfigurationError,
+    InvalidRequest,
+    Language,
+    NotFound,
+    ThesisId,
+    Unavailable,
+)
+from explorer.search.candidates import ScoredThesis
 from explorer.search.platform import MAX_LIMIT, PlatformWrapper
 from explorer_api.logs import QUERIES, REQUEST_ID
 
@@ -32,13 +41,34 @@ DEFAULT_LIMIT = 20
 # would put its docstring, written for programmers, into the specification.
 UiLanguage = Literal["cs", "sk", "en"]
 
+type CardLookup = Callable[[Collection[ThesisId]], Mapping[ThesisId, Card]]
+"""Returns the card of the current version of each thesis id it gets.
+
+A thesis that the catalog does not know is missing from the result.
+"""
+
 
 class ThesisHit(BaseModel):
-    """One thesis of a result: its id, the version that the search found and its score."""
+    """One thesis of a result with what the result shows of it.
+
+    `thesis_id`, `version` and `score` come from the search, the fields from `title` to
+    `defence_status` from the current version in the catalog.
+    """
 
     thesis_id: str
     version: int
     score: float
+    title: str = Field(description="Empty when DSpace gives no title.")
+    title_language: str | None = Field(description="Such as `cs`, null when DSpace gives none.")
+    authors: list[str]
+    year: int | None
+    faculty: str | None
+    thesis_type: str | None = Field(description="Such as `diplomová práce`, as DSpace writes it.")
+    defence_status: str | None = Field(
+        description="The code that DSpace writes, such as `O` defended, `N` failed or"
+        " `U` recognized, null when DSpace gives none."
+    )
+    dspace_url: str = Field(description="The page of the thesis in DSpace.")
 
 
 class SearchResponse(BaseModel):
@@ -55,8 +85,17 @@ class ErrorResponse(BaseModel):
     detail: str
 
 
-def create_app(current_platform: Callable[[], PlatformWrapper]) -> FastAPI:
-    """Return the application, whose endpoint searches with `current_platform()`."""
+def create_app(
+    current_platform: Callable[[], PlatformWrapper], find_cards: CardLookup, dspace_address: str
+) -> FastAPI:
+    """Return the application, whose endpoint searches with `current_platform()`.
+
+    Args:
+        current_platform: Returns the platform wrapper of the current setup.
+        find_cards: Reads the cards of the theses that a search found.
+        dspace_address: The address of DSpace without a trailing slash, such as
+            `https://dspace.cuni.cz`, from which each thesis gets the link to its page.
+    """
     app = FastAPI(title="Theses explorer", version=version("explorer-api"))
 
     @app.get(
@@ -84,10 +123,11 @@ def create_app(current_platform: Callable[[], PlatformWrapper]) -> FastAPI:
         # Only a query that the search ran, so a refused one of any length never reaches the
         # log. repr escapes line breaks, so a query cannot write a line of its own.
         QUERIES.info("setup %s: %r", platform.setup.name, q)
-        theses = [
-            ThesisHit(thesis_id=thesis.thesis_id, version=thesis.version, score=thesis.score)
-            for thesis in result.theses.candidates
-        ]
+        found = result.theses.candidates
+        cards = find_cards([thesis.thesis_id for thesis in found])
+        # The visibility guard keeps only theses that the catalog knows, and the catalog
+        # deletes no thesis, so a missing card is a fault and answers 500.
+        theses = [_hit(thesis, cards[thesis.thesis_id], dspace_address) for thesis in found]
         return SearchResponse(fingerprint=platform.setup.fingerprint, theses=theses)
 
     @app.middleware("http")
@@ -122,8 +162,25 @@ def create_app(current_platform: Callable[[], PlatformWrapper]) -> FastAPI:
 
 def specification() -> str:
     """Return the OpenAPI specification of the application as JSON indented by two spaces."""
-    document = create_app(_no_search).openapi()
+    document = create_app(_no_search, _no_cards, "https://dspace.cuni.cz").openapi()
     return json.dumps(document, indent=2, ensure_ascii=False) + "\n"
+
+
+def _hit(thesis: ScoredThesis, card: Card, dspace_address: str) -> ThesisHit:
+    return ThesisHit(
+        thesis_id=thesis.thesis_id,
+        version=thesis.version,
+        score=thesis.score,
+        title=card.title,
+        title_language=card.title_language,
+        authors=list(card.authors),
+        year=card.year,
+        faculty=card.faculty,
+        thesis_type=card.thesis_type,
+        defence_status=card.defence_status,
+        # The page that `DspaceClient.page_exists` checks in the harvest.
+        dspace_url=f"{dspace_address}/handle/{thesis.thesis_id}",
+    )
 
 
 def _route_template(routes: Iterable[object], endpoint: object) -> str:
@@ -165,3 +222,7 @@ def _status_and_detail(error: Exception) -> tuple[int, str]:
 def _no_search() -> PlatformWrapper:
     # The specification needs only the routes, and nothing searches with this application.
     raise TypeError("the application for the specification cannot search")
+
+
+def _no_cards(_thesis_ids: Collection[ThesisId]) -> Mapping[ThesisId, Card]:
+    raise TypeError("the application for the specification reads no cards")

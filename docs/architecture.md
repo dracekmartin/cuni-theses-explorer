@@ -424,10 +424,14 @@ the DSpace searcher, together with a key in the setup file that names the search
 The package `explorer_api` holds the program `explorer-api`.
 
 - `app`: `create_app` builds the FastAPI application from a function that returns the
-  current platform wrapper, so the program can load the setups again while the API runs.
-  `GET /v1/search` takes the query `q`, the language of the UI `lang` (`cs`, `sk` or `en`)
-  and `limit` (1 to 100, 20 by default). It returns the fingerprint of the setup and the
-  theses, each with its id, version and score. One handler turns errors into answers:
+  current platform wrapper, a function that reads the cards of theses and the address of
+  DSpace. The platform comes from a function, so the program can load the setups again
+  while the API runs. `GET /v1/search` takes the query `q`, the language of the UI `lang`
+  (`cs`, `sk` or `en`) and `limit` (1 to 100, 20 by default). It returns the fingerprint
+  of the setup and the theses, each with its id, version and score, the card of its
+  current version from `explorer.catalog.cards` and the link to its page in DSpace,
+  `<address>/handle/<id>`. A thesis without a card answers 500: the visibility guard keeps
+  only theses that the catalog knows, and the catalog deletes no thesis. One handler turns errors into answers:
   `InvalidRequest` gets 400, `NotFound` 404, `Unavailable` and `ConfigurationError` 503
   with a general message and an error in the log, and any other exception 500 with
   a general message, which the server logs. FastAPI answers 422 to parameters outside the
