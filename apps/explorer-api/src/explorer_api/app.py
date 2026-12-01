@@ -19,7 +19,7 @@ from fastapi import FastAPI, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from explorer.catalog.sync import Card
+from explorer.catalog.cards import Card
 from explorer.domain import (
     ConfigurationError,
     InvalidRequest,

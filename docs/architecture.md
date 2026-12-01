@@ -544,9 +544,10 @@ The access status of a thesis is one of three:
 `explorer.catalog.access` gives the visibility guard the current version and the access
 status of each thesis.
 
-`explorer.catalog.cards` reads the fields that a result shows from the current version of
-each thesis: title with its language, authors, year, faculty, type of thesis and defence
-status.
+`explorer.catalog.cards` defines the card of a thesis, the fields that a result shows: title
+with its language, authors, year, faculty, type of thesis and defence status.
+Synchronization stores the card of a record with every version, and `find_cards` reads it
+from the current version of each thesis.
 
 The scope of processing is a list of ids of theses, named by `scope` in the deployment
 configuration. The catalog holds every thesis. Text extraction, the chunker and the index

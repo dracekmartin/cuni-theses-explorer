@@ -1,18 +1,52 @@
-"""The fields that a result shows of a thesis, read from its current version in the catalog.
+"""The card of a thesis: the fields that a result shows, from a record and from the catalog.
 
-`build_card` in `explorer.catalog.sync` reads them from a record, and synchronization stores
-them with every version. The link to DSpace is not among them: the address of DSpace is
-in the configuration of `explorer.harvest`, which the catalog does not import.
+`build_card` reads them from the metadata of a record, synchronization stores them with
+every version, and `find_cards` reads them from the current version in the catalog. The
+link to DSpace is not among them: the address of DSpace is in the configuration of
+`explorer.harvest`, which the catalog does not import.
 """
 
 from collections.abc import Collection
+from dataclasses import dataclass
 
 from psycopg import Connection
 from psycopg.rows import TupleRow
 
-from explorer.catalog.sync import Card
 from explorer.db.connection import passing_failures
-from explorer.domain import ThesisId
+from explorer.domain import ThesisId, ThesisRecord, shorten_language
+
+
+@dataclass(frozen=True, slots=True)
+class Card:
+    """The fields that a result shows, besides the link to DSpace."""
+
+    title: str
+    title_language: str | None
+    authors: tuple[str, ...]
+    year: int | None
+    faculty: str | None
+    thesis_type: str | None
+    defence_status: str | None
+
+
+def build_card(record: ThesisRecord) -> Card:
+    """Return the fields of a result from the metadata of a record."""
+    title = next((item for item in record.metadata if item.field == "dc.title"), None)
+    issued = record.first("dc.date.issued") or ""
+    faculty = (
+        record.first("uk.faculty-name.cs")
+        or _find_in_language(record, "dc.description.faculty", "cs")
+        or record.first("dc.description.faculty")
+    )
+    return Card(
+        title=title.value if title else "",
+        title_language=shorten_language(title.language) if title else None,
+        authors=tuple(item.value for item in record.metadata if item.field == "dc.creator"),
+        year=int(issued[:4]) if issued[:4].isdigit() else None,
+        faculty=faculty,
+        thesis_type=record.first("dc.type"),
+        defence_status=record.first("uk.thesis.defenceStatus"),
+    )
 
 
 def find_cards(
@@ -53,3 +87,14 @@ def find_cards(
             defence_status,
         ) in rows
     }
+
+
+def _find_in_language(record: ThesisRecord, field: str, language: str) -> str | None:
+    return next(
+        (
+            item.value
+            for item in record.metadata
+            if item.field == field and shorten_language(item.language) == language
+        ),
+        None,
+    )

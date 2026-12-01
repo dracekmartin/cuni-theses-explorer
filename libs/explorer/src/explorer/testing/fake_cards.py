@@ -7,7 +7,7 @@ result.
 
 from collections.abc import Collection
 
-from explorer.catalog.sync import Card
+from explorer.catalog.cards import Card
 from explorer.domain import ThesisId
 
 

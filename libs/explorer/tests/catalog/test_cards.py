@@ -5,16 +5,50 @@ from datetime import timedelta
 import pytest
 
 from explorer.catalog.access import current_access
-from explorer.catalog.cards import find_cards
+from explorer.catalog.cards import Card, build_card, find_cards
 from explorer.catalog.runs import Outcome, finish_run, start_run
-from explorer.catalog.sync import Card, synchronize
+from explorer.catalog.sync import synchronize
 from explorer.db.connection import DatabaseConfig, connect
 from explorer.domain import AccessStatus, ThesisId
 from explorer.harvest.dspace import DspaceClient
 from explorer.testing.database import TEST_PASSWORD
 from explorer.testing.fake_dspace import START, FakeDspace, fake_thesis
+from explorer.testing.records import build_record
 
-pytestmark = pytest.mark.db
+
+def test_card_reads_the_fields_of_a_result() -> None:
+    record = build_record(
+        ("dc.title", "Zkušební název", "cs_CZ"),
+        ("dc.creator", "Testová, Alena", None),
+        ("dc.creator", "Zkušební, Karel", None),
+        ("dc.date.issued", "2019-06-30", None),
+        ("uk.faculty-name.cs", "Fakulta zkušebních věd", "cs_CZ"),
+        ("dc.type", "bakalářská práce", "cs_CZ"),
+        ("uk.thesis.defenceStatus", "O", None),
+    )
+    fields = build_card(record)
+    assert fields.title == "Zkušební název"
+    assert fields.title_language == "cs"
+    assert fields.authors == ("Testová, Alena", "Zkušební, Karel")
+    assert fields.year == 2019
+    assert fields.faculty == "Fakulta zkušebních věd"
+    assert fields.thesis_type == "bakalářská práce"
+    assert fields.defence_status == "O"
+
+
+def test_faculty_falls_back_to_the_czech_description() -> None:
+    record = build_record(
+        ("dc.description.faculty", "Faculty of Testing", "en_US"),
+        ("dc.description.faculty", "Fakulta testování", "cs_CZ"),
+    )
+    assert build_card(record).faculty == "Fakulta testování"
+
+
+def test_record_without_title_and_year_gives_empty_fields() -> None:
+    fields = build_card(build_record(("dc.date.issued", "neznámý", None)))
+    assert fields.title == ""
+    assert fields.title_language is None
+    assert fields.year is None
 
 
 def _sync(database: DatabaseConfig, fake: FakeDspace, *, full: bool = False) -> None:
@@ -33,6 +67,7 @@ def _cards(database: DatabaseConfig, *thesis_ids: str) -> dict[ThesisId, Card]:
         return find_cards(connection, [ThesisId(thesis_id) for thesis_id in thesis_ids])
 
 
+@pytest.mark.db
 def test_card_comes_from_the_current_version(database: DatabaseConfig) -> None:
     fake = FakeDspace([fake_thesis(1), fake_thesis(2)])
     _sync(database, fake)
@@ -52,6 +87,7 @@ def test_card_comes_from_the_current_version(database: DatabaseConfig) -> None:
     }
 
 
+@pytest.mark.db
 def test_card_follows_the_current_version_and_not_the_newest(database: DatabaseConfig) -> None:
     fake = FakeDspace([fake_thesis(1)])
     _sync(database, fake)
@@ -68,6 +104,7 @@ def test_card_follows_the_current_version_and_not_the_newest(database: DatabaseC
     )
 
 
+@pytest.mark.db
 def test_unknown_thesis_is_missing_and_a_withdrawn_one_keeps_its_card(
     database: DatabaseConfig,
 ) -> None:
