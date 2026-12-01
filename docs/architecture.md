@@ -784,6 +784,17 @@ is removed and added again. Every run checks the encoder against the reference o
 that it gave when the build started, so one build never mixes the vectors of two encoders
 that `check_reference_outputs` tells apart.
 
+A new dense build writes its entries without the HNSW index and creates the index after the
+last entry, as a unit of work of its own before the manifest. Inserting into the graph row
+by row kept a run with the vectors of the cluster at 240 to 280 chunks a second on the
+notebook, with the database busy in the inserts. A stopped run leaves the index to the next
+run, and a build without it has no manifest yet, so search does not use it. A build that
+has the index already, such as one that a run after `sync` extends, inserts into it. The
+memory and the parallel workers that PostgreSQL gives the index come from
+`index_build_memory_mb` and `index_build_workers` in the table `[database]` of the
+deployment, because they depend on the machine of the database. On the notebook Docker
+gives the container 64 MB of shared memory, too little for the graph of a parallel build.
+
 Search reads a build through `CurrentBuilds` in `explorer.indexes.current`, which finds the
 current build of a spec, and `DenseIndex` in `explorer.indexes.dense`, which returns the
 chunks whose vectors have the highest cosine with the vector of a query. HNSW searches with

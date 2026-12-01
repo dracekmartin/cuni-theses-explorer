@@ -11,6 +11,7 @@ from explorer.catalog.sync import find_latest_snapshot
 from explorer.db.connection import DatabaseConfig, connect
 from explorer.domain import ConfigurationError, ThesisId, Version
 from explorer.indexes import dense
+from explorer.indexes.builders import IndexChanges
 from explorer.indexes.builds import (
     find_current_build,
     find_manifest,
@@ -73,6 +74,16 @@ def _entries(database: DatabaseConfig, build_id: int) -> list[tuple[int, str, in
         ).fetchall()
 
 
+def _indexes(database: DatabaseConfig, build_id: int) -> list[str]:
+    with connect(database, TEST_PASSWORD) as connection:
+        rows = connection.execute(
+            "SELECT indexname FROM pg_indexes WHERE schemaname = %s AND tablename = 'entries'"
+            " ORDER BY indexname",
+            (schema_of_build(build_id),),
+        ).fetchall()
+    return [name for (name,) in rows]
+
+
 class _Questions:
     """A `stopping` that counts how often a run asks and says yes from the question `stop_at`."""
 
@@ -107,6 +118,8 @@ def test_build_embeds_every_chunk_and_becomes_current(
     assert finished
     assert counts["chunks_embedded"] == 7
     assert counts["versions_added"] == 2
+    assert counts["vector_indexes_created"] == 1
+    assert "entries_vector" in _indexes(database, build_id)
     texts = _chunk_texts(database)
     entries = _entries(database, build_id)
     assert [(e[0], e[1], e[2], e[3]) for e in entries] == [
@@ -166,8 +179,9 @@ def test_build_stopped_at_any_batch_continues_to_the_same_entries(
     whole = _start(database)
     counter = _Questions(stop_at=None)
     _run(database, whole, counter)
-    # The run asks before each batch, so stopping at each question covers every batch.
-    assert counter.asked >= 2
+    # The run asks before each batch and before the vector index, so stopping at each
+    # question covers every batch and the index.
+    assert counter.asked >= 3
     for stop_at in range(1, counter.asked + 1):
         stopped = _start(database)
         finished, _ = _run(database, stopped, _Questions(stop_at))
@@ -177,8 +191,10 @@ def test_build_stopped_at_any_batch_continues_to_the_same_entries(
         # A stopped first run saves no manifest, so the build does not become current.
         assert current is not None
         assert current.build_id != stopped
+        assert "entries_vector" not in _indexes(database, stopped)
         assert _run(database, stopped)[0]
         assert _entries(database, stopped) == _entries(database, whole)
+        assert _indexes(database, stopped) == _indexes(database, whole)
 
 
 def test_encoder_that_differs_from_the_start_of_the_build_is_refused(
@@ -281,6 +297,31 @@ def test_manifest_keeps_where_the_vectors_came_from_through_later_runs(
     assert manifest is not None
     assert manifest.vectors_from == "fake files of a cluster job"
     assert manifest.theses == 2
+
+
+def test_vector_index_of_a_large_build_outlasts_the_statement_timeout(
+    database: DatabaseConfig, tmp_path: Path
+) -> None:
+    fill_chunks(database, FakeDspace([corpus_thesis(1)]), tmp_path)
+    build_id = _start(database)
+    builder = _builder()
+    encoder = EncoderCache(builtin_registry(), "cpu").get(builder.encoder)
+    nothing = IndexChanges(add=(), remove=(), snapshot=None)
+    with connect(database, TEST_PASSWORD) as connection:
+        # A run that stops before the index leaves the tables without it.
+        assert not builder.build(connection, build_id, nothing, encoder, lambda: True, Counter())
+        connection.execute(
+            sql.SQL(
+                "INSERT INTO {}.entries SELECT 1000000 + n, 'fake-9999', 1, 'body',"
+                " ARRAY(SELECT random() + n * 0 FROM generate_series(1, 16))::halfvec"
+                " FROM generate_series(1, 5000) AS n"
+            ).format(sql.Identifier(schema_of_build(build_id)))
+        )
+        # The graph of 5,000 vectors takes far longer than this limit.
+        connection.execute("SET statement_timeout = '200ms'")
+        finished = builder.build(connection, build_id, nothing, encoder, lambda: False, Counter())
+    assert finished
+    assert "entries_vector" in _indexes(database, build_id)
 
 
 def test_dense_builder_without_an_encoder_is_refused(

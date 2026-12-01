@@ -4,7 +4,9 @@ A build keeps its entries in the schema that `schema_of_build` names, and only t
 writes and reads it:
 
 - `entries` holds one row per chunk with its thesis, version, source and vector as
-  `halfvec`, under an HNSW index for cosine distance.
+  `halfvec`. The run that writes the last entry of a new build creates the HNSW index for
+  cosine distance, `entries_vector`, and the build gets its manifest only after that.
+  Builds made before the index came last have had it from their start.
 - `versions` holds the versions whose chunks are all in `entries`, each with the
   `chunked_at` of the split it took them from. A version that a stopped run added only in
   part has entries but no row here. A version that the chunker split again since has
@@ -57,6 +59,7 @@ _logger = logging.getLogger(__name__)
 _BATCH_SECONDS = 5.0
 _FIRST_BATCH = 16
 _MAX_BATCH = 512
+_VECTOR_INDEX = "entries_vector"
 
 # A version whose chunks are all written, with the `chunked_at` of their split and their number.
 type _Finished = tuple[VersionKey, datetime, int]
@@ -144,6 +147,14 @@ class DenseBuilder:
             counts["versions_removed"] += 1
         if not self._add(connection, build_id, changes.add, encoder, stopping, counts):
             return False
+        # Inserting into the graph row by row kept a run that took its vectors from a cluster
+        # job at 240 to 280 chunks a second on the notebook, so a new build creates the index
+        # once, after its last entry. A build that has the index inserts into it.
+        if not _has_vector_index(connection, build_id):
+            if stopping():
+                return False
+            _create_vector_index(connection, build_id)
+            counts["vector_indexes_created"] += 1
         if changes.snapshot is not None:
             _save_manifest(connection, build_id, changes.snapshot, reference, vectors_from)
         return True
@@ -340,8 +351,6 @@ def _prepare_build(
             " chunk_id bigint PRIMARY KEY, thesis_id text NOT NULL, version integer NOT NULL,"
             " source text NOT NULL, vector halfvec({dimension}) NOT NULL)",
             "CREATE INDEX IF NOT EXISTS entries_version ON {schema}.entries (thesis_id, version)",
-            "CREATE INDEX IF NOT EXISTS entries_vector ON {schema}.entries"
-            " USING hnsw (vector halfvec_cosine_ops)",
         ):
             connection.execute(
                 sql.SQL(statement).format(schema=schema, dimension=sql.Literal(encoder.dimension))
@@ -360,6 +369,36 @@ def _prepare_build(
     reference = validate(ReferenceOutputs, stored[0], source)
     check_reference_outputs(encoder, reference, source)
     return reference
+
+
+def _has_vector_index(connection: Connection[TupleRow], build_id: int) -> bool:
+    with passing_failures(connection, "cannot read an index build"):
+        found = connection.execute(
+            "SELECT 1 FROM pg_indexes WHERE schemaname = %s AND indexname = %s",
+            (schema_of_build(build_id), _VECTOR_INDEX),
+        ).fetchone()
+    return found is not None
+
+
+def _create_vector_index(connection: Connection[TupleRow], build_id: int) -> None:
+    started = time.monotonic()
+    with (
+        passing_failures(connection, "cannot create the vector index of an index build"),
+        connection.transaction(),
+    ):
+        # The limit of the deployment suits a query of the API, and the graph of a whole
+        # build takes far longer. A cancel would end every run at the same place.
+        connection.execute("SET LOCAL statement_timeout = 0")
+        connection.execute(
+            sql.SQL(
+                "CREATE INDEX {index} ON {schema}.entries USING hnsw (vector halfvec_cosine_ops)"
+            ).format(
+                index=sql.Identifier(_VECTOR_INDEX),
+                schema=sql.Identifier(schema_of_build(build_id)),
+            )
+        )
+    elapsed = time.monotonic() - started
+    _logger.info("index build %d: vector index created in %.0f s", build_id, elapsed)
 
 
 def _delete_version(connection: Connection[TupleRow], build_id: int, key: VersionKey) -> None:

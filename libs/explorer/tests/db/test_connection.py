@@ -12,6 +12,7 @@ from explorer.db.connection import (
     connect,
     open_pool,
     passing_failures,
+    set_index_build_limits,
 )
 from explorer.domain import ConfigurationError, Unavailable
 from explorer.testing.database import TEST_PASSWORD, unique_name
@@ -44,6 +45,25 @@ def test_connection_has_autocommit_and_the_statement_timeout(database: DatabaseC
 
 
 @pytest.mark.db
+def test_index_build_limits_hold_for_the_session_and_none_keeps_the_server_setting(
+    database: DatabaseConfig,
+) -> None:
+    limited = database.model_copy(update={"index_build_memory_mb": 96, "index_build_workers": 0})
+    shown = (
+        "SELECT current_setting('maintenance_work_mem'),"
+        " current_setting('max_parallel_maintenance_workers')"
+    )
+    with connect(database, TEST_PASSWORD) as connection:
+        server = connection.execute(shown).fetchone()
+        set_index_build_limits(connection, database)
+        kept = connection.execute(shown).fetchone()
+        set_index_build_limits(connection, limited)
+        changed = connection.execute(shown).fetchone()
+    assert kept == server
+    assert changed == ("96MB", "0")
+
+
+@pytest.mark.db
 def test_pool_gives_connections_with_autocommit(database: DatabaseConfig) -> None:
     with open_pool(database, TEST_PASSWORD) as pool, pool.connection() as connection:
         assert connection.autocommit
@@ -62,6 +82,22 @@ def test_variable_that_would_redirect_the_connection_is_refused(
 def test_timeout_out_of_range_is_refused(seconds: float) -> None:
     with pytest.raises(ValidationError, match="statement_timeout_seconds"):
         DatabaseConfig(host="h", name="n", user="u", statement_timeout_seconds=seconds)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("index_build_memory_mb", 0),
+        ("index_build_memory_mb", 2_097_152),
+        ("index_build_workers", -1),
+        ("index_build_workers", 1025),
+    ],
+)
+def test_index_build_limit_that_postgresql_refuses_is_refused_at_load(
+    field: str, value: int
+) -> None:
+    with pytest.raises(ValidationError, match=field):
+        DatabaseConfig.model_validate({"host": "h", "name": "n", "user": "u", field: value})
 
 
 @pytest.mark.parametrize("field", ["host", "name", "user"])

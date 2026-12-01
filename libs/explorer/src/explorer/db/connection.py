@@ -48,6 +48,13 @@ class DatabaseConfig(ConfigModel):
     # Below a millisecond the limit rounds to none, and PostgreSQL refuses over 24 days.
     statement_timeout_seconds: float = Field(default=30, ge=0.001, le=86_400, allow_inf_nan=False)
     pool_size: int = Field(default=4, ge=1)
+    # `maintenance_work_mem` in MB and `max_parallel_maintenance_workers` for the indexes
+    # that `explorer-batch index build` creates, None for the setting of the server. They
+    # depend on the machine of the database, such as the shared memory that Docker gives
+    # a parallel build, so the deployment names them and the index spec does not. The upper
+    # bounds are those of PostgreSQL, which would refuse a larger value only at run time.
+    index_build_memory_mb: int | None = Field(default=None, ge=1, le=2_097_151)
+    index_build_workers: int | None = Field(default=None, ge=0, le=1024)
 
 
 def connect(database: DatabaseConfig, password: SecretStr) -> Connection[TupleRow]:
@@ -59,6 +66,22 @@ def connect(database: DatabaseConfig, password: SecretStr) -> Connection[TupleRo
         )
     except OperationalError as err:
         raise _failure(database, err) from err
+
+
+def set_index_build_limits(connection: Connection[TupleRow], database: DatabaseConfig) -> None:
+    """Give the indexes that `connection` creates the memory and workers of `database`.
+
+    The settings hold until the session ends, and a field that is None keeps the setting of
+    the server.
+    """
+    settings = (
+        ("maintenance_work_mem", database.index_build_memory_mb, "MB"),
+        ("max_parallel_maintenance_workers", database.index_build_workers, ""),
+    )
+    with passing_failures(connection, "cannot set the limits of an index build"):
+        for name, value, unit in settings:
+            if value is not None:
+                connection.execute("SELECT set_config(%s, %s, false)", (name, f"{value}{unit}"))
 
 
 def open_pool(

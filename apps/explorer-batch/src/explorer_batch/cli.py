@@ -12,7 +12,7 @@ import typer
 
 from explorer.catalog.sync import synchronize
 from explorer.catalog.texts import list_body_texts
-from explorer.db.connection import connect
+from explorer.db.connection import connect, set_index_build_limits
 from explorer.db.migrations import migrate
 from explorer.deployment import Deployment, LoggingConfig, load_deployment
 from explorer.domain import ConfigurationError, Unavailable
@@ -165,6 +165,7 @@ def index_build(ctx: typer.Context) -> None:
     cache = EncoderCache(registry, deployment.config.models.device)
     encoders = [None if b.encoder is None else cache.get(b.encoder) for b in builders]
     with batch_run(deployment, "index build") as run:
+        set_index_build_limits(run.connection, deployment.config.database)
         for spec, builder, encoder in zip(specs, builders, encoders, strict=True):
             if run.stop.is_set():
                 run.finished = False

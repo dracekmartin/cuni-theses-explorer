@@ -123,9 +123,10 @@ def test_stop_between_two_specs_leaves_the_second_one_to_the_next_run(
 ) -> None:
     fill_chunks(database, FakeDspace([corpus_thesis(1), corpus_thesis(2)]), tmp_path / "files")
     config = _config(tmp_path, database, ("chunks.fake", "chunks.other"))
-    # The run asks before the first spec, before its one batch and before the second spec.
+    # The run asks before the first spec, before its one batch, before its vector index and
+    # before the second spec.
     with monkeypatch.context() as patch:
-        patch.setattr(StopFlag, "is_set", _stop_from(3))
+        patch.setattr(StopFlag, "is_set", _stop_from(4))
         assert _run(monkeypatch, config) == EXIT_LATER
     assert _current(database, "chunks.fake") is not None
     assert _current(database, "chunks.other") is None
