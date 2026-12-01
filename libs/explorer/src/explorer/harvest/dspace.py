@@ -1,11 +1,7 @@
-"""`explorer-batch sync` and `explorer-batch extract` read DSpace through `DspaceClient`.
+"""The client of DSpace: records over OAI-PMH, public pages of theses and files of records.
 
-DSpace is the repository software that holds the theses of Charles University at
-dspace.cuni.cz. The client reads three things from it. The first are records, the metadata
-and the file list of each thesis, over OAI-PMH (a protocol in which digital libraries hand
-out their records). The second is the public page of a thesis, and the third are the files
-of a record, such as its text. In the application, no other code sends requests to DSpace
-or repeats a failed request.
+No other code in the application sends requests to DSpace or repeats a failed request, so
+the limit of requests per second and the retries live only in `DspaceClient`.
 """
 
 import logging
@@ -40,13 +36,12 @@ class _Redirect:
 
 
 class DspaceConfig(ConfigModel):
-    """The section `[dspace]` of the TOML file of a deployment, which `DspaceClient` reads.
+    """The table `[dspace]` of a deployment file.
 
-    A deployment is one installation of the application with its own file in
-    `config/deployment/`. `url` says where DSpace is. DSpace keeps the theses in collections,
-    and OAI-PMH offers each collection as a set. `explorer-batch sync` reads only the sets of
-    the collections named in `thesis_collections`. The remaining fields limit how fast the
-    client asks, how long it waits for an answer and how often it tries again.
+    `url` is the address of DSpace without a slash at the end. DSpace offers each collection
+    as an OAI-PMH set, and `explorer-batch sync` reads only the sets of the collections named
+    in `thesis_collections`. The remaining fields limit how fast the client asks, how long it
+    waits for an answer and how often it tries again.
     """
 
     url: str = Field(default="https://dspace.cuni.cz", pattern=r"^https?://\S+[^/]$")
@@ -75,8 +70,9 @@ def _sleep(seconds: float) -> bool:
 
 
 class DspaceClient:
-    """Sends requests to DSpace on behalf of `explorer-batch sync` and `extract`, one at a time.
+    """Connections to DSpace with a limit of requests per second and retries of passing failures.
 
+    One instance is meant for one thread, because the limit keeps its state without a lock.
     The client starts at most `requests_per_second` requests a second. After a refused,
     broken or cut-off connection, a timeout, HTTP 429, 502, 503 or 504, or an OAI-PMH answer
     that is not a whole XML document, it asks again. The wait starts at `first_wait_seconds`
@@ -122,7 +118,6 @@ class DspaceClient:
         self.close()
 
     def close(self) -> None:
-        """Close the connections to DSpace."""
         self._client.close()
 
     def fetch_server_time(self) -> datetime:
@@ -158,11 +153,10 @@ class DspaceClient:
     def fetch_records(self, set_spec: str, since: datetime | None, token: str | None) -> RecordPage:
         """Return the next page of records of a set, those changed since `since` or all of them.
 
-        OAI-PMH hands out a long list in pages. Each page except the last carries
-        a resumption token, a string that holds the position of the next page in the list,
-        and `token` None asks for the first page. The request has no upper bound of time, so
-        a record that changes during the reading stays in the list and the positions that
-        later tokens hold stay valid.
+        `token` None asks for the first page, and each page except the last carries the
+        resumption token of the next one. The request has no upper bound of time, so a record
+        that changes during the reading stays in the list and the positions that later tokens
+        hold stay valid.
 
         DSpace may refuse a token with the error `badResumptionToken`. The set then starts
         again from its first page, once per set for the life of the client, and a second
@@ -181,8 +175,8 @@ class DspaceClient:
             if set_spec in self._restarted:
                 raise Unavailable(f"DSpace refused the tokens of set {set_spec} twice")
             self._restarted.add(set_spec)
-            # Saving a record twice changes nothing, so the set may start again.
             _logger.warning("DSpace refused the token of set %s, reading the set again", set_spec)
+            # Saving a record twice changes nothing, so the set may start again.
             return self.fetch_records(set_spec, since, None)
         if response.error == "noRecordsMatch":
             return RecordPage((), None)
@@ -199,6 +193,7 @@ class DspaceClient:
         answer 2xx that is not the login page gives True. A removed thesis answers 404 or 410,
         and a thesis that is not public answers 401 or 403 or ends on the login page, which
         gives False.
+
         A redirect to another host, more than five redirects and another HTTP error give None
         and leave the thesis as it is, so that one page does not stop every run. The failures
         that the client repeats end as `Unavailable` once the attempts run out.
@@ -258,8 +253,9 @@ class DspaceClient:
                     return read(response)
             except httpx2.TimeoutException:
                 reason = "timeout"
+            # A broken connection (`ReadError`) or a body that cannot be decoded
+            # (`DecodingError`) can pass, so the client asks again.
             except httpx2.RequestError as err:
-                # A broken connection, or a body that cannot be decoded.
                 reason = type(err).__name__
             except BrokenResponse as err:
                 reason = str(err)
@@ -283,7 +279,8 @@ class DspaceClient:
 
     def _wait_for_rate_limit(self) -> None:
         pause = self._next_start - time.monotonic()
-        # A fraction of a second, short enough to wait out even after a stop.
+        # With `requests_per_second` of 1 or more the pause is under a second, so unlike the
+        # waits between attempts it does not watch for a stop.
         if pause > 0:
             time.sleep(pause)
         self._next_start = time.monotonic() + 1 / self._config.requests_per_second
@@ -318,9 +315,9 @@ def _read_page_answer(response: httpx2.Response) -> bool | _Redirect | None:
 
 
 def _is_login_page(url: httpx2.URL) -> bool:
-    # A locked file of DSpace UK ends on its login page, at `/login` in the fake DSpace. The
-    # address of the login of a thesis page has not been seen, so any part of the path that
-    # ends in `login` counts, without the case, an extension or `;jsessionid` after it.
+    # A locked file of DSpace UK ends on its login page, which the fake DSpace has at `/login`.
+    # Where a thesis page that is not public leads has not been seen, so any part of the path
+    # that ends in `login` counts, ignoring case, an extension and `;jsessionid` after it.
     parts = url.path.lower().split("/")
     return any(PurePosixPath(part.split(";")[0]).stem.endswith("login") for part in parts)
 
@@ -345,7 +342,8 @@ def _read_file_answer(response: httpx2.Response) -> bytes | _Redirect | None:
     if 300 <= status < 400:
         return _find_redirect(response)
     if status == 200:
-        # The login page that a locked file leads to, never a text file of a thesis.
+        # HTML is the login page that a locked file leads to, because the text file of
+        # a thesis is plain text.
         kind = response.headers.get("Content-Type", "").lower()
         locked = kind.startswith(("text/html", "application/xhtml"))
         return None if locked else response.content

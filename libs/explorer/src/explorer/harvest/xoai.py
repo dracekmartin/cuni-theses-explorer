@@ -1,12 +1,10 @@
-"""`DspaceClient` reads every OAI-PMH answer with `parse_response`, which returns typed values.
+"""Typed values from OAI-PMH answers whose records are in the xoai format of DSpace.
 
-OAI-PMH is the protocol in which digital libraries hand out their records. Each request
-names a verb, such as ListRecords, and the answer is an XML document. A record is the
-metadata and the file list of one thesis, and a set is a group of records, in DSpace one
-collection. A record holds its metadata in xoai, the XML format of DSpace. xoai nests the
-metadata as elements: schema, element, an optional qualifier, and innermost the language
-(`none` when there is none), which holds the values. The names on the way down to the
-language give the key of the field, such as `dc.title.translated`.
+xoai nests the metadata of a record as elements: schema, element, an optional qualifier,
+and innermost the language (`none` when there is none), which holds the values. The names
+on the way down to the language give the key of the field. For example, the elements `dc`,
+`title`, `translated` and `en_US` with the value `Growth of plants` give that value in the
+field `dc.title.translated` with the language `en_US`.
 """
 
 import xml.etree.ElementTree as ET
@@ -24,17 +22,19 @@ _NOT_FIELDS = ("bundles", "others", "repository", "license")
 
 
 class BrokenResponse(ValueError):
-    """A body that is not a whole OAI-PMH document, such as a cut-off one or an error page."""
+    """A body that is not a whole OAI-PMH document, such as a cut-off one or an error page.
+
+    `DspaceClient` asks again after it, as after a broken connection.
+    """
 
 
 @dataclass(frozen=True, slots=True)
 class OaiResponse:
-    """One OAI-PMH answer, which `parse_response` returns: its time, an error, records or sets.
+    """One OAI-PMH answer as typed values: its time, an error code, records or sets.
 
-    `error` is an OAI-PMH error code such as `noRecordsMatch`. A long list comes in pages,
-    and `token`, the resumption token, asks for the next page. The last page has no token.
-    `sets` holds pairs of the id of a set (its set spec) and its name, such as
-    `("col_fake_theses", "Kvalifikační práce")`.
+    `error` is an OAI-PMH error code such as `noRecordsMatch`. `token` is the resumption
+    token that asks for the next page, None on the last page. `sets` holds pairs of a set
+    spec and the name of its set, such as `("col_fake_theses", "Kvalifikační práce")`.
     """
 
     response_date: datetime
@@ -51,10 +51,9 @@ class OaiResponse:
 def parse_response(content: bytes) -> OaiResponse:
     """Return an answer to the verb Identify, ListSets or ListRecords as typed values.
 
-    The handle is the id of a thesis in DSpace, such as `20.500.11956/184050`. The DSpace of
-    Charles University lists a few theses twice: once with their handle and once under
-    a stale record whose handle has whitespace around it. The stale record is left out,
-    wherever it stands.
+    The DSpace of Charles University lists a few theses twice: once with their handle and
+    once under a stale record whose handle has whitespace around it. The stale record is
+    left out wherever it stands in the list, and `stale` counts it.
 
     Raises `BrokenResponse` for a body that is not an OAI-PMH document, and `ValueError` for
     a record whose structure the parser does not know.
@@ -97,8 +96,10 @@ def parse_record(record: ET.Element) -> ThesisRecord:
     """Return one record of a ListRecords answer as a `ThesisRecord`.
 
     The handle of the record, such as `20.500.11956/184050`, becomes the id of the thesis.
-    A record that DSpace marks as deleted, or one without metadata, counts as deleted and
-    has no metadata and no files.
+    The collection is the first set of the header whose spec starts with `col_`, and the
+    access of the record is the field `drm` of the element `others`. A record that DSpace
+    marks as deleted, or one without metadata, counts as deleted and has no metadata and no
+    files.
     """
     header = record.find(f"{_OAI}header")
     if header is None:
