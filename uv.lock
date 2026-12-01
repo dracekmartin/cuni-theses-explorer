@@ -336,6 +336,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+cu126 = [
+    { name = "explorer-models-local", extra = ["cu126"], marker = "extra == 'extra-21-explorer-models-local-cu126'" },
+]
 local-models = [
     { name = "explorer-models-local" },
 ]
@@ -344,9 +347,10 @@ local-models = [
 requires-dist = [
     { name = "explorer", editable = "libs/explorer" },
     { name = "explorer-models-local", marker = "extra == 'local-models'", editable = "libs/explorer-models-local" },
+    { name = "explorer-models-local", extras = ["cu126"], marker = "extra == 'cu126'", editable = "libs/explorer-models-local" },
     { name = "typer", specifier = ">=0.29" },
 ]
-provides-extras = ["local-models"]
+provides-extras = ["local-models", "cu126"]
 
 [[package]]
 name = "explorer-eval"

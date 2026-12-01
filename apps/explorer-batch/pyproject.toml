@@ -13,6 +13,8 @@ explorer-batch = "explorer_batch.cli:main"
 
 [project.optional-dependencies]
 local-models = ["explorer-models-local"]
+# torch for CUDA 12.6, for a job on a GPU of the faculty cluster.
+cu126 = ["explorer-models-local[cu126]"]
 
 [tool.uv.sources]
 explorer = { workspace = true }
@@ -22,6 +24,7 @@ explorer-models-local = { workspace = true }
 requires = ["uv_build>=0.13.6,<0.14"]
 build-backend = "uv_build"
 
-# The registry finds the in-process adapters, so deptry rejects a direct import of local-models.
+# The registry finds the in-process adapters, so deptry rejects a direct import through
+# either extra.
 [tool.deptry]
-optional_dependencies_dev_groups = ["local-models"]
+optional_dependencies_dev_groups = ["local-models", "cu126"]

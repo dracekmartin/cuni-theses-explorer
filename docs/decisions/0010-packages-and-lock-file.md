@@ -1,7 +1,8 @@
 # 0010: Packages, layout and the lock file
 
 Date: 2026-11-03, plugins dropped and the map moved into the batch tools on 2026-11-16,
-torch in the extras of `explorer-models-local` on 2026-11-29. Status: accepted.
+torch in the extras of `explorer-models-local` on 2026-11-29, the extra `cu126` of the
+batch tools on 2026-12-01. Status: accepted.
 
 ## Context
 
@@ -69,6 +70,16 @@ The architecture decides which components get a package of their own
 - The lock covers Windows and Linux only.
 - The uv version is pinned by `required-version` in the root `pyproject.toml`. CI installs
   the same version.
+- The batch tools on a GPU of the cluster: `explorer-batch` has the extra `cu126`, which
+  takes `explorer-models-local[cu126]`.
+  `uv sync --frozen --package explorer-batch --extra cu126` then installs only the batch
+  tools, with torch for CUDA 12.6 on Linux. `--package` installs no group of the root, so
+  the command needs no `--no-default-groups`, and the `experiments` group, which takes the
+  extra `cpu` on Linux, stays out. `conflicts`
+  needs no new entry: uv carries the conflict of the two extras over to an extra that takes
+  one of them, and `uv sync --all-packages --extra cu126` on Linux stops with an error about
+  the two extras. Checked with
+  `uv sync --dry-run --python-platform x86_64-unknown-linux-gnu`.
 
 ## Consequences
 
