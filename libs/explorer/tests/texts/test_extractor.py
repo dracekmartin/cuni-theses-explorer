@@ -28,7 +28,7 @@ def _body(fake: FakeDspace, thesis: FakeThesis, version: int = 1) -> BodyText:
 def _extract(
     fake: FakeDspace,
     storage: TextStorage,
-    texts: list[BodyText],
+    texts: list[BodyText] | None,
     stopping: Callable[[], bool] = lambda: False,
 ) -> tuple[bool, Counter[str]]:
     counts: Counter[str] = Counter()
@@ -96,11 +96,19 @@ def test_stop_while_deleting_leaves_the_rest_for_the_next_run(tmp_path: Path) ->
     assert storage.stored_versions() == {(ThesisId("fake-0001"), Version(1))}
 
 
-def test_empty_list_of_the_catalog_deletes_nothing(tmp_path: Path) -> None:
+def test_catalog_without_a_snapshot_deletes_nothing(tmp_path: Path) -> None:
     storage = TextStorage(tmp_path)
     storage.write(ThesisId("fake-0001"), Version(1), b"text")
-    assert _extract(FakeDspace(), storage, [])[0]
+    assert _extract(FakeDspace(), storage, None)[0]
     assert storage.stored_versions() == {(ThesisId("fake-0001"), Version(1))}
+
+
+def test_empty_list_of_the_catalog_deletes_every_text(tmp_path: Path) -> None:
+    storage = TextStorage(tmp_path)
+    storage.write(ThesisId("fake-0001"), Version(1), b"text")
+    _, counts = _extract(FakeDspace(), storage, [])
+    assert storage.stored_versions() == set()
+    assert counts["deleted"] == 1
 
 
 def test_locked_text_is_not_stored(tmp_path: Path) -> None:

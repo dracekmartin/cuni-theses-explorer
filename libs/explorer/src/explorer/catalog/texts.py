@@ -12,11 +12,17 @@ from explorer.domain import AccessStatus, BodyText, ThesisId, Version, find_body
 
 def list_body_texts(
     connection: Connection[TupleRow], scope: Collection[ThesisId] | None = None
-) -> list[BodyText]:
+) -> list[BodyText] | None:
     """Return the text files of the bodies of the current versions that DSpace publishes now.
 
     The list leaves out a withdrawn thesis, a locked text, a version without a text file of
     the body and the theses outside `scope`. It is sorted by thesis.
+
+    The function returns None in two cases, so that a caller that deletes what the list does
+    not name deletes nothing. Before the first snapshot, which synchronization writes when
+    a harvest finishes, the catalog may hold only some of the theses. An empty list more
+    likely comes from a fault, such as a full harvest in which DSpace refused every page,
+    than from a scope without a public thesis.
     """
     query = (
         "SELECT t.id, t.current_version, v.files FROM catalog.theses t"
@@ -24,6 +30,8 @@ def list_body_texts(
         " WHERE t.status = %s"
     )
     with passing_failures(connection, "cannot read the texts of the catalog"):
+        if connection.execute("SELECT 1 FROM catalog.snapshots LIMIT 1").fetchone() is None:
+            return None
         if scope is None:
             rows = connection.execute(query + " ORDER BY t.id", (AccessStatus.PUBLIC,))
         else:
@@ -38,4 +46,4 @@ def list_body_texts(
             texts.append(
                 BodyText(ThesisId(thesis_id), Version(version), body.url, body.size, body.md5)
             )
-    return texts
+    return texts or None

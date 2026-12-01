@@ -32,7 +32,7 @@ def _storage(folder: Path, texts: dict[BodyText, str]) -> TextStorage:
 def _chunk(
     database: DatabaseConfig,
     storage: TextStorage,
-    texts: list[BodyText],
+    texts: list[BodyText] | None,
     chunking: ChunkingConfig = _CHUNKING,
     stopping: Callable[[], bool] = lambda: False,
 ) -> tuple[bool, Counter[str]]:
@@ -75,13 +75,23 @@ def test_chunks_of_versions_the_catalog_no_longer_lists_are_deleted(
     assert counts["versions_deleted"] == 2
 
 
-def test_empty_list_of_the_catalog_deletes_no_chunk(
+def test_catalog_without_a_snapshot_deletes_no_chunk(
     database: DatabaseConfig, tmp_path: Path
 ) -> None:
     storage = _storage(tmp_path, {_text(1): _CZECH})
     _chunk(database, storage, [_text(1)])
-    assert _chunk(database, storage, [])[0]
+    assert _chunk(database, storage, None)[0]
     assert len(_chunks(database)) == 1
+
+
+def test_empty_list_of_the_catalog_deletes_every_chunk(
+    database: DatabaseConfig, tmp_path: Path
+) -> None:
+    storage = _storage(tmp_path, {_text(1): _CZECH})
+    _chunk(database, storage, [_text(1)])
+    _, counts = _chunk(database, storage, [])
+    assert _chunks(database) == []
+    assert counts["versions_deleted"] == 1
 
 
 def test_listed_text_whose_file_is_missing_keeps_its_chunks(

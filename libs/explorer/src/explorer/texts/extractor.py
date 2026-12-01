@@ -35,24 +35,23 @@ class FileSource(Protocol):
 def extract_texts(
     source: FileSource,
     storage: TextStorage,
-    texts: Sequence[BodyText],
+    texts: Sequence[BodyText] | None,
     stopping: Callable[[], bool],
     counts: Counter[str],
 ) -> bool:
     """Make the storage hold exactly the listed texts and return False if the run stopped early.
 
-    `texts` is the list from `explorer.catalog.texts.list_body_texts`. An empty list deletes
-    nothing, because it means a catalog before its first synchronization. A file whose size
-    or MD5 differs from the catalog is not stored, and the next run tries it again. `counts`
-    gets the number of texts deleted, extracted, not handed out and mismatched, and the
-    batch command saves them with the record of its run in the database.
+    `texts` is the list from `explorer.catalog.texts.list_body_texts`. With None, which the
+    catalog returns when it cannot name the texts to keep, the run deletes only the
+    temporary files of a killed run and extracts nothing. An empty list deletes every stored
+    text. A file whose size or MD5 differs from the catalog is not stored, and the next run
+    tries it again. `counts` gets the number of texts deleted, extracted, not handed out and
+    mismatched, and the batch command saves them with the record of its run in the database.
     """
     if removed := storage.remove_partial_files():
         _logger.info("deleted %d temporary files of a killed run", removed)
-    # An empty list means a catalog before its first synchronization, not a university
-    # without public texts.
-    if not texts:
-        _logger.warning("the catalog lists no text, no stored text is deleted")
+    if texts is None:
+        _logger.warning("the catalog names no texts to keep, nothing is extracted or deleted")
         return True
     wanted = {(text.thesis_id, text.version) for text in texts}
     for thesis_id, version in sorted(storage.stored_versions() - wanted):

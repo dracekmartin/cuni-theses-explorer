@@ -39,24 +39,24 @@ def chunk_texts(
     connection: Connection[TupleRow],
     chunking: ChunkingConfig,
     storage: TextStorage,
-    texts: Sequence[BodyText],
+    texts: Sequence[BodyText] | None,
     stopping: Callable[[], bool],
     counts: Counter[str],
 ) -> bool:
     """Make the chunks of `chunking` match the listed texts and return False if stopped early.
 
-    `texts` is the list from `explorer.catalog.texts.list_body_texts`. An empty list deletes
-    nothing, because it means a catalog before its first synchronization. Only the chunks of
-    versions that the list does not name are deleted. A listed text that the storage lacks
+    `texts` is the list from `explorer.catalog.texts.list_body_texts`. With None, which the
+    catalog returns when it cannot name the texts to keep, the run chunks and deletes
+    nothing. Only the chunks of versions that the list does not name are deleted, so an
+    empty list deletes every chunk of the chunking. A listed text that the storage lacks
     keeps its chunks or gets none yet, so the index builds keep the vectors of a thesis
     whose file is missing. A chunking whose settings changed since its schema was made
     raises `ConfigurationError`, because its old chunks would mix with new ones.
     """
     with passing_failures(connection, "the chunker lost the database"):
         _create_or_check_schema(connection, chunking)
-        # An empty list means a catalog before its first synchronization.
-        if not texts:
-            _logger.warning("the catalog lists no text, no chunk is deleted")
+        if texts is None:
+            _logger.warning("the catalog names no texts to keep, nothing is chunked or deleted")
             return True
         listed = {(text.thesis_id, text.version): text for text in texts}
         rows = connection.execute(
