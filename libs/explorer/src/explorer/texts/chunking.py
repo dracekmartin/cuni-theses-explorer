@@ -3,9 +3,10 @@
 A chunk is a passage of a thesis that search turns into a vector and ranks on its own. The
 split repeats the setup bge-m3-semantic of `experiments/05-search-v1` (a setup is one
 configured way to search), so a comparison with the results of that experiment uses the
-same chunks. A sentence ends with a full stop, an exclamation mark or a question mark
-followed by whitespace. Sentences join into chunks up to a limit of characters, and
-a sentence longer than the limit is cut at the limit.
+same chunks, except that the split drops control characters, which changes the chunks of
+285 of the 5,029 texts of v1. A sentence ends with a full stop, an exclamation mark or
+a question mark followed by whitespace. Sentences join into chunks up to a limit of
+characters, and a sentence longer than the limit is cut at the limit.
 """
 
 import re
@@ -18,6 +19,13 @@ from explorer.domain import ConfigurationError, Language
 from explorer.texts.languages import detect_language_and_share
 
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
+# Control characters of C0 other than tab, line feed and carriage return. PostgreSQL refuses
+# NUL in a text column. In the texts of v1 the others mostly stand for letters of a broken
+# font of the PDF, such as `n\x01kolika`, so deleting them keeps the word whole. Those that
+# Python counts as whitespace become a space instead, so that they still part words and
+# sentences.
+_SPACING_CONTROLS = re.compile(r"[\x0b\x0c\x1c-\x1f]")
+_OTHER_CONTROLS = re.compile(r"[\x00-\x08\x0e-\x1b]")
 
 
 class ChunkingConfig(ConfigModel):
@@ -41,7 +49,13 @@ def load_chunking(path: Path) -> ChunkingConfig:
 
 
 def split_text(text: str, max_chars: int) -> list[str]:
-    """Return the chunks of a text, each at most `max_chars` long and none empty."""
+    """Return the chunks of a text, each at most `max_chars` long and none empty.
+
+    Control characters of C0 other than tab, line feed and carriage return leave the text
+    first: those that Python counts as whitespace become a space and the others are deleted.
+    A text without them splits as it is.
+    """
+    text = _OTHER_CONTROLS.sub("", _SPACING_CONTROLS.sub(" ", text))
     chunks: list[str] = []
     current = ""
     for part in _SENTENCE_END.split(text):

@@ -19,6 +19,24 @@ def _visible(text: str) -> str:
     return re.sub(r"\s", "", text)
 
 
+# Every control character of C0 but tab, line feed and carriage return.
+_CONTROLS = st.sampled_from([chr(code) for code in range(32) if code not in (9, 10, 13)])
+_TEXTS_WITH_CONTROLS = st.lists(st.one_of(_PIECES, _CONTROLS), max_size=60).map("".join)
+
+
+@given(text=_TEXTS_WITH_CONTROLS, limit=st.integers(min_value=1, max_value=60))
+def test_chunks_keep_no_control_character_but_tab_and_line_ends(text: str, limit: int) -> None:
+    chunks = split_text(text, limit)
+    assert not any(re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", chunk) for chunk in chunks)
+    without_controls = re.sub(r"[\x00-\x08\x0e-\x1b]", "", text)
+    assert _visible("".join(chunks)) == _visible(without_controls)
+
+
+def test_control_characters_go_and_those_like_whitespace_still_part_sentences() -> None:
+    text = "Jedna věta.\x0cDru\x00há věta.\x1b Konec\x01.\x1cJiná."
+    assert split_text(text, 12) == ["Jedna věta.", "Druhá věta.", "Konec. Jiná."]
+
+
 @given(text=_TEXTS, limit=st.integers(min_value=1, max_value=60))
 def test_no_chunk_is_empty_longer_than_the_limit_or_padded(text: str, limit: int) -> None:
     for chunk in split_text(text, limit):

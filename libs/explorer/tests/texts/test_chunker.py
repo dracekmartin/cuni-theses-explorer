@@ -210,3 +210,12 @@ def test_chunking_that_never_ran_is_a_configuration_error(
         pytest.raises(ConfigurationError, match=f"chunking {name} has no chunks"),
     ):
         list_chunked_versions(connection, name)
+
+
+def test_text_with_nul_bytes_is_chunked_without_them(
+    database: DatabaseConfig, tmp_path: Path
+) -> None:
+    # PostgreSQL refuses NUL in a text column, and some texts from DSpace hold it.
+    storage = _storage(tmp_path, {_text(1): "První\x00 věta textu. Druhá\x01 věta."})
+    assert _chunk(database, storage, [_text(1)])[0]
+    assert [row[4] for row in _chunks(database)] == ["První věta textu. Druhá věta."]
