@@ -1,0 +1,122 @@
+# The MFF cluster
+
+Heavy batch jobs run on the cluster of the Faculty of Mathematics and Physics
+([0005](decisions/0005-batch-jobs-on-the-faculty-cluster.md)). They run from a uv
+environment in `/work`, installed from the same `uv.lock` as the notebook. The job scripts
+lie in `apps/explorer-batch/slurm/`.
+
+## Access and rules
+
+- The login is `ssh <login>@hpc.cuni.cz`, and the SLURM cluster is `chimera`. The GPU
+  nodes of the former gpulab belong to it, so the old front-end of gpulab (port 42222) is
+  not needed. An SSH key is added once through the terminal of JupyterHub, as the
+  documentation of the cluster describes.
+- Every `sbatch`, `srun`, `salloc` and `squeue` takes `-A ksiprj`. The coordinator of the
+  computer science section assigned this account and asks for it in every command. The
+  job scripts set it as well.
+- The login node runs only SLURM commands and work with files. Installation, downloads and
+  computation run as jobs.
+- A pending job that is no longer needed is cancelled with `scancel`.
+
+## Storage
+
+The project keeps everything in `/work/<login>/explorer/`, and
+`apps/explorer-batch/slurm/env.sh` sets the paths for every job:
+
+| Path | Contents |
+| --- | --- |
+| `bin/` | uv |
+| `python/` | the Python that uv installs |
+| `cache/uv/` | the cache of uv |
+| `cache/hf/` | the models from Hugging Face |
+| `venv/` | the environment with the batch tools |
+| `repo/` | the copy of the repository: the root `pyproject.toml`, `uv.lock`, `libs/` and `apps/` |
+| `logs/` | the output of the jobs, `<job name>-<job id>.out` |
+
+- `/home` has a quota of 10 GB and 0.5 million files. On 2026-12-01 the environment took
+  6.6 GB, the model 4.3 GB and the cache of uv 1.4 GB, 56,000 files in all.
+- `/work` has no backup. Passages and vectors come from the catalog on the notebook, and
+  the rest from `uv.lock`, PyPI and Hugging Face, so every file there can be made again.
+- `/work/<login>` gets the permissions 700 in step 1 below. A new directory on `/work` is
+  readable by every user of the cluster, and passages of theses lie there during a build.
+- `/work` is a Lustre file system shared by all users. A job must not flush or open and
+  close files many times per second, and must not create millions of files in one
+  directory.
+- `$TMPDIR` of a job lies in RAM and counts towards `--mem`, so jobs read their input from
+  `/work` directly.
+
+## Partitions and GPUs
+
+| Partition | Used for | Nodes | Time limit |
+| --- | --- | --- | --- |
+| `ffa-short` | installation | a part of `ffa`, where `r43` and `c67t02` reached the internet | 2 hours |
+| `gpu-ffa` | short GPU jobs, the check of a node | L40 and L40S | 12 hours |
+| `gpu-ffa-long` | long GPU jobs | 8 L40S on `uk-g6-05` to `uk-g6-08` | 7 days, at least 12 hours |
+
+No other job preempts a job in these partitions, so only its time limit stops it: SLURM
+sends SIGTERM and 30 seconds later SIGKILL. With `--signal`, a job gets its signal
+earlier.
+
+- A job names the type of its GPU, never only `--gpus=1`. The nodes with L40S report
+  `gpu:L40`, like the nodes with the older L40, so a job chooses an L40S by its node:
+  `--gres=gpu:L40:1 -w uk-g6-05`. In `gpu-ffa`, `-x mff-a2-19` instead of `-w` takes the
+  first free L40S, because `mff-a2-19` is the only node there with an older L40.
+- `bw01` is left out: the build of torch for CUDA 12.6 has no code for its Blackwell GPUs.
+- `gpu-short-ksi` and `gpu-long-ksi` of the account have no L40S, and jobs there can be
+  preempted.
+- A GPU node may not reach the internet. A job there sets `HF_HUB_OFFLINE=1` and loads the
+  model from the cache.
+
+## Setting up the environment
+
+The commands run on the notebook, from the root of the repository.
+
+1. The permissions and the directories, on the login node:
+
+   ```sh
+   ssh <login>@hpc.cuni.cz 'chmod 700 /work/<login> && mkdir -p /work/<login>/explorer/logs'
+   ```
+
+2. The copy of the repository. Only the workspace goes to the cluster: the jobs need
+   nothing else. `git archive` takes the committed state, so changes that are not
+   committed stay on the notebook. The environment installs the packages of the workspace
+   editable, so a job reads their code from `repo/`, and the copy is replaced only when
+   no job of the project runs:
+
+   ```sh
+   git archive --format=tar.gz -o explorer.tar.gz HEAD pyproject.toml uv.lock libs apps
+   scp explorer.tar.gz <login>@hpc.cuni.cz:/work/<login>/explorer/
+   rm explorer.tar.gz
+   ssh <login>@hpc.cuni.cz 'cd /work/<login>/explorer && rm -rf repo && mkdir repo && tar -xzf explorer.tar.gz -C repo && rm explorer.tar.gz'
+   ```
+
+3. The installation, as a job on a CPU node. `install.sbatch` installs uv 0.13.7 when it
+   is missing, then the batch tools with
+   `uv sync --frozen --package explorer-batch --extra cu126`
+   ([0010](decisions/0010-packages-and-lock-file.md)), and downloads BGE-M3 at the
+   revision of its reference outputs. On 2026-12-01 it took 19 minutes, 9 of them
+   downloading packages.
+
+   ```sh
+   ssh <login>@hpc.cuni.cz 'cd /work/<login>/explorer/repo && sbatch -A ksiprj apps/explorer-batch/slurm/install.sbatch'
+   ```
+
+4. The check of a GPU node. `check-gpu.sbatch` loads BGE-M3 on the GPU in float16 and
+   compares the vectors of its reference texts with the stored ones, as every program
+   that uses the model does when it starts. The job fails when a cosine is below 0.999.
+
+   ```sh
+   ssh <login>@hpc.cuni.cz 'cd /work/<login>/explorer/repo && sbatch -A ksiprj --gres=gpu:L40:1 -w uk-g6-05 apps/explorer-batch/slurm/check-gpu.sbatch'
+   ```
+
+   On 2026-12-01 the check passed in 49 seconds on an L40S of `uk-g6-02`, with the driver
+   615.71.09, torch 2.14.1+cu126 and CUDA 12.6. On an L40S of `fuuk-13` the lowest cosine
+   was 0.99997, for the reference text longer than 512 tokens, and the other six were
+   0.999999.
+
+A change of the code needs step 2 again. A change of `uv.lock` or of the reference outputs
+needs steps 2 and 3, because a GPU node downloads nothing. uv then changes only what
+differs, and a model that is already in the cache stays.
+
+`squeue --me -A ksiprj` lists the jobs, `sacct -j <job id>` shows the state of one, and
+`seff <job id>` shows the time and memory that a finished job used.

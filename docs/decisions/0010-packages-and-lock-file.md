@@ -79,7 +79,9 @@ The architecture decides which components get a package of their own
   needs no new entry: uv carries the conflict of the two extras over to an extra that takes
   one of them, and `uv sync --all-packages --extra cu126` on Linux stops with an error about
   the two extras. Checked with
-  `uv sync --dry-run --python-platform x86_64-unknown-linux-gnu`.
+  `uv sync --dry-run --python-platform x86_64-unknown-linux-gnu`, and installed on the
+  cluster on 2026-12-01, where BGE-M3 gave its reference outputs on an L40S
+  ([cluster.md](../cluster.md)).
 
 ## Consequences
 

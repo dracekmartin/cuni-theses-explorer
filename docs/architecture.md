@@ -699,6 +699,9 @@ Where builds run:
 - A map build runs on the serving node when it fits there, otherwise as a cluster job
   whose results the batch tools import into `artifacts`.
 
+The job scripts for SLURM lie in `apps/explorer-batch/slurm/`, and
+[cluster.md](cluster.md) describes the environment that they run in on the MFF cluster.
+
 #### Open
 
 - How often synchronization, chunking and index updates run, and how often the map and

@@ -1,6 +1,7 @@
 # 0005: Batch jobs on the faculty cluster
 
-Date: 2026-11-02. Status: accepted. Supersedes the point of
+Date: 2026-11-02, jobs on the MFF cluster from a uv environment on 2026-12-01. Status:
+accepted. Supersedes the point of
 [0002](0002-containerization.md) that all batch steps run as compose commands.
 
 ## Context
@@ -25,6 +26,13 @@ the serving node.
   is the fallback with the same jobs.
 - The jobs run the same container images as the rest of the system, under Podman on the
   gpulab nodes or as an Apptainer image converted from them.
+- On the MFF cluster the jobs run from a uv environment in `/work` instead, installed from
+  the same `uv.lock` as the notebook ([cluster.md](../cluster.md)). A probe on 2026-11-29
+  ran such an environment on V100, A100 and L40S nodes, the old gpulab nodes included.
+  No container tool works on all of them: volta02 has no Apptainer, Podman fails in a job
+  there, and Charliecloud needs the libraries of the driver copied into the image after
+  every change of the driver. The lock pins the libraries of the notebook, and the vectors
+  of 2,000 passages had a cosine of at least 0.9998 with those of the notebook.
 - A job writes its results as files: vectors in shards with a manifest (model, revision,
   snapshot, counts). The batch tools on the serving node import the vectors together with
   the manifest, and the database there builds the index over them. The files stay as the
