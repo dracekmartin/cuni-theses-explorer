@@ -26,6 +26,10 @@ _REFUSED = (
 # SQLSTATE of conflicts with other sessions, which pass: serialization failures and
 # deadlocks (40), and a lock that did not come in time (55P03).
 _PASSING = ("40", "55P03")
+# SQLSTATE of a statement that the database canceled, after `statement_timeout` or on
+# request. It passes too: the statement itself was valid, and a later run can find the
+# database with less load or without the cancel.
+_CANCELED = "57014"
 
 type DatabaseConnection = Connection[TupleRow]
 """A connection that `connect` returns, for code outside the core that does not import psycopg."""
@@ -81,17 +85,22 @@ def open_pool(
 
 @contextmanager
 def passing_failures(connection: Connection[TupleRow], what: str) -> Generator[None]:
-    """Turn a lost connection, or a lock or a conflict with another session, into Unavailable.
+    """Turn a lost connection, a lock, a conflict or a canceled statement into Unavailable.
 
-    Other errors of the database stay as they are, because a later run would repeat them.
+    A canceled statement gives the reason of the database, such as `canceling statement due
+    to statement timeout`, so that a query that is always slow shows in the log. Other errors
+    of the database stay as they are, because a later run would repeat them.
     """
     try:
         yield
     except OperationalError as err:
-        if not connection.broken and not (err.sqlstate or "").startswith(_PASSING):
+        state = err.sqlstate or ""
+        if not connection.broken and not state.startswith(_PASSING) and state != _CANCELED:
             raise
-        # The server writes no values of the statement into these messages.
-        raise Unavailable(f"{what}: {err}") from err
+        # Only the primary message, which holds no values of the statement. The context that
+        # `str(err)` adds can quote a statement inside a function with its values.
+        reason = err.diag.message_primary or str(err)
+        raise Unavailable(f"{what}: {reason}") from err
 
 
 @contextmanager

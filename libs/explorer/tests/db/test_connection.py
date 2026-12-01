@@ -1,11 +1,18 @@
 import math
+import threading
 
 import pytest
 from psycopg import sql
 from psycopg_pool import ConnectionPool, PoolTimeout
 from pydantic import SecretStr, ValidationError
 
-from explorer.db.connection import DatabaseConfig, borrow_connection, connect, open_pool
+from explorer.db.connection import (
+    DatabaseConfig,
+    borrow_connection,
+    connect,
+    open_pool,
+    passing_failures,
+)
 from explorer.domain import ConfigurationError, Unavailable
 from explorer.testing.database import TEST_PASSWORD, unique_name
 
@@ -139,3 +146,31 @@ def test_closed_pool_is_unavailable(database: DatabaseConfig) -> None:
     pool.close()
     with pytest.raises(Unavailable, match="closed"), borrow_connection(pool, "x"):
         pass
+
+
+@pytest.mark.db
+def test_statement_over_its_time_limit_is_unavailable_and_the_connection_stays(
+    database: DatabaseConfig,
+) -> None:
+    slow = database.model_copy(update={"statement_timeout_seconds": 0.2})
+    with connect(slow, TEST_PASSWORD) as connection:
+        with (
+            pytest.raises(Unavailable, match="statement timeout") as caught,
+            passing_failures(connection, "test"),
+        ):
+            connection.execute("SELECT pg_sleep(2)")
+        assert "CONTEXT" not in str(caught.value)
+        assert connection.execute("SELECT 1").fetchone() == (1,)
+
+
+@pytest.mark.db
+def test_statement_canceled_on_request_is_unavailable(database: DatabaseConfig) -> None:
+    with connect(database, TEST_PASSWORD) as connection:
+        timer = threading.Timer(0.3, connection.cancel_safe)
+        timer.start()
+        with (
+            pytest.raises(Unavailable, match="user request"),
+            passing_failures(connection, "test"),
+        ):
+            connection.execute("SELECT pg_sleep(5)")
+        timer.join()

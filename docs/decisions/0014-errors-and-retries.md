@@ -23,7 +23,10 @@ every caller would have to know httpx, psycopg and the SDK of each provider.
   - `NotFound`: an unknown thesis or setup. The API answers 404.
   - `Unavailable`: the model server, DSpace, the LLM or the database did not answer, also
     after the retries. The API answers 503, and a batch command leaves the unit of work
-    unfinished.
+    unfinished. A statement that the database cancels, after its time limit or on
+    request, also raises `Unavailable`: the statement itself was valid, and a later run can
+    find the database with less load. Nothing in the core runs it again at once (added on
+    2026-12-01).
 - The classes live in `explorer.domain`, the lowest layer of the core (decision 0011), so
   every part of the core and every program can raise and catch them.
 - These exceptions are for failures that a caller reacts to. A programming error, such as
@@ -57,6 +60,8 @@ every caller would have to know httpx, psycopg and the SDK of each provider.
   library.
 - The classes come with the first code of the core. The body of an error response belongs
   to the design of the API.
+- A statement that is always slower than the time limit ends every run with 75 and every
+  request with 503. The log names the time limit as the reason, and a person has to look.
 
 ## Alternatives considered
 
