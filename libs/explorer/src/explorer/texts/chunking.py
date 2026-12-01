@@ -11,16 +11,13 @@ a sentence longer than the limit is cut at the limit.
 import re
 from pathlib import Path
 
-import simplemma
 from pydantic import Field
 
 from explorer.config import ConfigModel, load_toml
 from explorer.domain import ConfigurationError, Language
+from explorer.texts.languages import detect_language_and_share
 
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
-# The best language has to cover at least this share of the words.
-_MIN_SHARE = 0.5
-_UNKNOWN = "unk"
 
 
 class ChunkingConfig(ConfigModel):
@@ -66,19 +63,8 @@ def split_text(text: str, max_chars: int) -> list[str]:
 
 
 def detect_language(text: str, languages: tuple[Language, ...]) -> Language | None:
-    """Return the language of a chunk, or None when it is not clearly one of `languages`.
+    """Return the language of a chunk among `languages` or None, by `detect_language_and_share`.
 
-    The library `simplemma` counts the words of the chunk that it knows in each language.
-    The best language has to cover at least half of the words, more than any other language
-    and more than the words that no language knows.
+    Queries get their language by the same rule.
     """
-    scores = simplemma.langdetect(text, lang=tuple(language.value for language in languages))
-    unknown = next((share for code, share in scores if code == _UNKNOWN), 0.0)
-    ranked = sorted(((share, code) for code, share in scores if code != _UNKNOWN), reverse=True)
-    if not ranked:
-        return None
-    best_share, best = ranked[0]
-    second_share = ranked[1][0] if len(ranked) > 1 else 0.0
-    if best_share < _MIN_SHARE or best_share <= second_share or best_share <= unknown:
-        return None
-    return Language(best)
+    return detect_language_and_share(text, languages)[0]

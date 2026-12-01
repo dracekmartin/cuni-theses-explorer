@@ -340,6 +340,18 @@ Slovak gets what is cheap: a chunk detected as Slovak gets the Slovak lemmatizer
 query analyzer does not choose Slovak, and the evaluation reports no separate result on
 Slovak queries.
 
+A chunk and a query get their language by one rule, `detect_language_and_share` in
+`explorer.texts.languages`. simplemma looks up the words of the text in the dictionary of
+each candidate language. A word is a run of at least three letters. simplemma reads the
+100 most common distinct words and leaves out words with a capital letter, unless at least
+four in five words have one. When the two best languages know the same share, it counts
+again with digits, hyphens and capital letters, and that count decides. The language whose
+dictionary knows the largest share of the words wins when that share is at least one half
+and larger than the share of every other candidate, otherwise the text has no language.
+Words that no dictionary knows do not decide: when only Czech knows one of two counted
+words and no dictionary knows the other, the text is Czech. The candidates of a chunk are
+the languages of its chunking, those of a query Czech and English.
+
 The query analyzer picks Czech or English with a confidence, or decides that the query
 has no language: a name, a code, an abbreviation or a formula. No language is
 a valid result, not an error. For such a query the lexical source searches chunks in all
@@ -396,10 +408,9 @@ The package `explorer.search` holds the search core. Its modules on the critical
 - `builds`: temporary interfaces of the index builds that the search reads, implemented
   only by the fake index in `explorer.testing.fake_index`. The search will read the builds
   from PostgreSQL through `explorer.indexes`, next to the dense index builder.
-- `analysis`: the query analyzer. simplemma counts the share of the words of a query that
-  the Czech and the English dictionary know. The language with the larger share wins when it
-  knows at least half of the words, otherwise the query has no language. The analyzer embeds
-  the query once for each encoder of the setup.
+- `analysis`: the query analyzer. It gives a query Czech, English or no language by the
+  rule of section "Language" above, with the share of words that the language knows as the
+  confidence, and embeds the query once for each encoder of the setup.
 - `safety`: the query safety check, so far one rule: a query has 1 to 1,000 characters
   after the spaces around it are removed. The longest query of the evaluation set v1 has
   279.
@@ -606,8 +617,8 @@ languages. The chunker makes the schema of a chunking with the tables `versions`
 name. The first chunking, `sentences_1000`, splits texts as the setup bge-m3-semantic of
 experiment 05: at whitespace after a full stop, an exclamation mark or a question mark,
 with sentences joined up to 1,000 characters and a longer sentence cut at the limit. The
-language of a chunk comes from simplemma: Czech, Slovak or English, when that language
-covers at least half of the words and more than any other language, otherwise none.
+language of a chunk is Czech, Slovak, English or none, by the rule that queries use too
+(section 4.1, "Language").
 
 #### Index builds
 
@@ -1123,8 +1134,9 @@ requests.
 
 ### 7.7 Languages
 
-- Each chunk gets its language from its own text. The thesis keeps the language of its
-  metadata for filters and display (section 4.2).
+- Each chunk gets its language from its own text, by the rule that queries use too
+  (section 4.1). The thesis keeps the language of its metadata for filters and display
+  (section 4.2).
 - Czech and English are full languages. Slovak chunks get their own lemmatizer, but the
   query analyzer chooses only Czech or English, and the evaluation reports no separate
   result on Slovak queries. The lexical index builder and the query analyzer share one lemmatizer per
