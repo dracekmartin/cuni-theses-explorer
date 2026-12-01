@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from psycopg import Connection, OperationalError
 from psycopg.conninfo import make_conninfo
 from psycopg.rows import TupleRow
-from psycopg_pool import ConnectionPool, PoolTimeout
+from psycopg_pool import ConnectionPool, PoolClosed, PoolTimeout
 from pydantic import Field, SecretStr
 
 from explorer.config import ConfigModel
@@ -91,6 +91,25 @@ def passing_failures(connection: Connection[TupleRow], what: str) -> Generator[N
         if not connection.broken and not (err.sqlstate or "").startswith(_PASSING):
             raise
         # The server writes no values of the statement into these messages.
+        raise Unavailable(f"{what}: {err}") from err
+
+
+@contextmanager
+def borrow_connection(
+    pool: ConnectionPool[Connection[TupleRow]], what: str
+) -> Generator[Connection[TupleRow]]:
+    """Lend a connection of `pool` and take it back afterwards.
+
+    A pool without a free connection within its timeout, or a closed pool, raises
+    Unavailable, and so does everything that `passing_failures` turns into it. A unit of work
+    still opens its own transaction.
+    """
+    try:
+        with pool.connection() as connection, passing_failures(connection, what):
+            yield connection
+    except PoolTimeout as err:
+        raise Unavailable(f"{what}: no free connection to the database") from err
+    except PoolClosed as err:
         raise Unavailable(f"{what}: {err}") from err
 
 

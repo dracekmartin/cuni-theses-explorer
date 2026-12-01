@@ -694,6 +694,15 @@ is removed and added again. Every run checks the encoder against the reference o
 that it gave when the build started, so one build never mixes the vectors of two encoders
 that `check_reference_outputs` tells apart.
 
+Search reads a build through `CurrentBuilds` in `explorer.indexes.current`, which finds the
+current build of a spec, and `DenseIndex` in `explorer.indexes.dense`, which returns the
+chunks whose vectors have the highest cosine with the vector of a query. HNSW searches with
+a list as long as the request, up to 1000, and with an iterative scan above that, so it
+returns as many chunks as the query asks for and not only the 40 that its list holds by
+default. A `DenseIndex` from `CurrentBuilds` with `exact` compares the query with every
+entry instead and decides equal scores by the chunk id, so that a stored run gives the same
+ranking again.
+
 Where builds run:
 
 - New theses go into the existing builds on the serving node. The builders embed their

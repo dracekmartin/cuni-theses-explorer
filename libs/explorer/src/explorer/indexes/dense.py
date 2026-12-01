@@ -1,7 +1,7 @@
-"""The index builder `index.dense.v1`: one vector per chunk, compared by cosine.
+"""The index builder `index.dense.v1` and `DenseIndex`, which searches its builds by cosine.
 
 A build keeps its entries in the schema that `schema_of_build` names, and only this module
-writes it:
+writes and reads it:
 
 - `entries` holds one row per chunk with its thesis, version, source and vector as
   `halfvec`, under an HNSW index for cosine distance.
@@ -20,19 +20,27 @@ import socket
 import time
 from collections import Counter
 from collections.abc import Callable, Collection, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from psycopg import Connection, sql
 from psycopg.rows import TupleRow
 from psycopg.types.json import Jsonb
+from psycopg_pool import ConnectionPool
 from pydantic import ConfigDict, Field
 
 from explorer.catalog.sync import find_latest_snapshot
 from explorer.config import ConfigModel, validate
-from explorer.db.connection import passing_failures
-from explorer.domain import ChunkId, ThesisId, Version, VersionKey
+from explorer.db.connection import borrow_connection, passing_failures
+from explorer.domain import ChunkId, ConfigurationError, ThesisId, Version, VersionKey
 from explorer.indexes.builders import IndexChanges
-from explorer.indexes.builds import Manifest, find_manifest, save_manifest, schema_of_build
+from explorer.indexes.builds import (
+    IndexBuild,
+    Manifest,
+    find_manifest,
+    save_manifest,
+    schema_of_build,
+)
 from explorer.models.embedding import EmbeddingProvider, EncoderCache, EncoderSpec, Vector
 from explorer.models.reference import (
     ReferenceOutputs,
@@ -184,6 +192,107 @@ class DenseBuilder:
             counts["chunks_embedded"] += len(batch)
             counts["versions_added"] += len(finished)
         return True
+
+
+@dataclass(frozen=True, slots=True)
+class NearestChunk:
+    """A chunk that `DenseIndex.find_nearest` found, with the cosine of its vector and the query."""
+
+    chunk_id: ChunkId
+    thesis_id: ThesisId
+    version: Version
+    # Where the text of the chunk comes from, `body` for the text of the thesis.
+    source: str
+    score: float
+
+
+class DenseIndex:
+    """The entries of one finished dense build, which search compares with query vectors.
+
+    `find_nearest` borrows a connection of the pool for each query, so threads of the API
+    can call one instance at once.
+    """
+
+    def __init__(
+        self,
+        pool: ConnectionPool[Connection[TupleRow]],
+        build_id: int,
+        manifest: Manifest,
+        encoder: EncoderSpec,
+        *,
+        exact: bool = False,
+    ) -> None:
+        if manifest.reference_outputs is None:
+            raise ConfigurationError(f"the manifest of index build {build_id} has no vectors")
+        self._pool = pool
+        self._build_id = build_id
+        self._manifest = manifest
+        self._reference_outputs = manifest.reference_outputs
+        self._encoder = encoder
+        self._exact = exact
+
+    @property
+    def index_build(self) -> IndexBuild:
+        return IndexBuild(self._build_id, self._manifest.revision)
+
+    @property
+    def encoder(self) -> EncoderSpec:
+        """Return the encoder that embedded the chunks, which has to embed the query too."""
+        return self._encoder
+
+    @property
+    def reference_outputs(self) -> ReferenceOutputs:
+        """Return the vectors that the encoder gave the reference texts when the build started.
+
+        The encoder that embeds queries for this index has to pass `check_reference_outputs`
+        against them.
+        """
+        return self._reference_outputs
+
+    def find_nearest(self, vector: Vector, count: int) -> tuple[NearestChunk, ...]:
+        """Return at most `count` chunks whose vectors have the highest cosine with `vector`.
+
+        The best come first, and of chunks with an equal score the lower chunk id. The HNSW
+        index finds them without comparing every entry, so a chunk can be missing that an
+        exact search would return. An index created with `exact` compares every entry, and
+        it returns the same chunks on every run, even where scores tie at the last place.
+        """
+        schema = sql.Identifier(schema_of_build(self._build_id))
+        query = _as_text(vector)
+        with (
+            borrow_connection(self._pool, "cannot search an index build") as connection,
+            connection.transaction(),
+        ):
+            if self._exact:
+                # Without an index scan PostgreSQL compares the query with every entry. The
+                # chunk id decides between equal distances, which HNSW could not sort by.
+                connection.execute("SET LOCAL enable_indexscan = off")
+                order = sql.SQL("ORDER BY vector <=> %s::halfvec, chunk_id")
+            else:
+                # HNSW returns at most `hnsw.ef_search` entries, 40 by default, which is also
+                # the shortest list here. A list as long as the request gives up to 1000, the
+                # limit of `ef_search`. Above that the iterative scan goes on past the list,
+                # up to `hnsw.max_scan_tuples` entries that it visits, 20,000 by default.
+                connection.execute(
+                    "SELECT set_config('hnsw.iterative_scan', 'strict_order', true),"
+                    " set_config('hnsw.ef_search', %s, true)",
+                    (str(min(max(count, 40), 1000)),),
+                )
+                order = sql.SQL("ORDER BY vector <=> %s::halfvec")
+            rows = connection.execute(
+                sql.SQL(
+                    "SELECT chunk_id, thesis_id, version, source, 1 - (vector <=> %s::halfvec)"
+                    " FROM {schema}.entries {order} LIMIT %s"
+                ).format(schema=schema, order=order),
+                (query, query, count),
+            ).fetchall()
+        found = [
+            NearestChunk(ChunkId(chunk_id), ThesisId(thesis_id), Version(version), source, score)
+            for chunk_id, thesis_id, version, source, score in rows
+        ]
+        # HNSW orders by the distances of its own normalized copies of the vectors, which
+        # can differ from the score in the last digits.
+        return tuple(sorted(found, key=lambda chunk: (-chunk.score, chunk.chunk_id)))
 
 
 FACTORY = Factory(

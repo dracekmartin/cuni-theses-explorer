@@ -5,7 +5,7 @@ from psycopg import sql
 from psycopg_pool import ConnectionPool, PoolTimeout
 from pydantic import SecretStr, ValidationError
 
-from explorer.db.connection import DatabaseConfig, connect, open_pool
+from explorer.db.connection import DatabaseConfig, borrow_connection, connect, open_pool
 from explorer.domain import ConfigurationError, Unavailable
 from explorer.testing.database import TEST_PASSWORD, unique_name
 
@@ -118,3 +118,24 @@ def test_pool_keeps_the_password_out_of_its_address(database: DatabaseConfig) ->
     with open_pool(database, TEST_PASSWORD) as pool:
         assert isinstance(pool.conninfo, str)
         assert "password" not in pool.conninfo
+
+
+@pytest.mark.db
+def test_pool_without_a_free_connection_is_unavailable(
+    database: DatabaseConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def busy(*_args: object, **_kwargs: object) -> None:
+        raise PoolTimeout
+
+    with open_pool(database, TEST_PASSWORD) as pool:
+        monkeypatch.setattr(ConnectionPool, "connection", busy)
+        with pytest.raises(Unavailable, match="no free connection"), borrow_connection(pool, "x"):
+            pass
+
+
+@pytest.mark.db
+def test_closed_pool_is_unavailable(database: DatabaseConfig) -> None:
+    pool = open_pool(database, TEST_PASSWORD)
+    pool.close()
+    with pytest.raises(Unavailable, match="closed"), borrow_connection(pool, "x"):
+        pass
