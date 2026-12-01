@@ -2,9 +2,11 @@ from pathlib import Path
 
 import pytest
 
+from explorer.config import load_toml
 from explorer.deployment import Deployment, load_deployment, read_secrets
 from explorer.domain import ConfigurationError
 from explorer.indexes.specs import load_index_spec
+from explorer.search.pipeline import SetupFile
 from explorer.texts.chunking import load_chunking
 
 _MARKER = "zz-marker-value-zz"
@@ -110,6 +112,19 @@ def test_configuration_without_paths_has_no_scope_and_no_files(tmp_path: Path) -
     assert deployment.config.chunkings == ()
     with pytest.raises(ConfigurationError, match="names no folder in files"):
         deployment.require_files()
+
+
+def test_configuration_without_a_default_setup_cannot_serve(tmp_path: Path) -> None:
+    deployment = load_deployment(_config_file(tmp_path), {"EXPLORER_DATABASE_PASSWORD": "x"})
+    with pytest.raises(ConfigurationError, match="names no setup in default_setup"):
+        deployment.require_default_setup()
+
+
+def test_default_setup_of_the_repository_is_a_setup_file() -> None:
+    config = Path(__file__).parents[3] / "config" / "deployment" / "dev.toml"
+    deployment = load_deployment(config, {"EXPLORER_DATABASE_PASSWORD": "x"})
+    setup = load_toml(deployment.require_default_setup(), SetupFile)
+    assert setup.name == "bge-m3-dense"
 
 
 def test_configuration_of_the_repository_names_existing_files() -> None:

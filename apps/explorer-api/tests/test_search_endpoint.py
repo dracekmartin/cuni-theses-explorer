@@ -14,6 +14,7 @@ from explorer.domain import (
     ThesisId,
     Unavailable,
 )
+from explorer.harvest.dspace import DspaceConfig
 from explorer.search.platform import PlatformWrapper
 from explorer.search.searcher import SearchResult
 from explorer.search.setups import LoadedSetup
@@ -64,7 +65,7 @@ def test_result_names_the_fingerprint_of_the_setup(
 
 
 def test_each_thesis_carries_its_card_and_the_link_to_dspace(
-    client: TestClient, dspace_address: str
+    client: TestClient, dspace: DspaceConfig
 ) -> None:
     theses = _search(client, q=_QUERY).theses
     assert len(theses) > 1
@@ -79,7 +80,7 @@ def test_each_thesis_carries_its_card_and_the_link_to_dspace(
             thesis.defence_status,
         )
         assert shown == astuple(fake_card(thesis.thesis_id))
-        assert thesis.dspace_url == f"{dspace_address}/handle/{thesis.thesis_id}"
+        assert thesis.dspace_url == f"{dspace.url}/handle/{thesis.thesis_id}"
 
 
 def test_thesis_without_a_card_answers_500(client: TestClient, cards: FakeCards) -> None:
@@ -175,10 +176,10 @@ def test_programming_error_answers_500_with_a_general_message(
 
 @pytest.mark.parametrize("error", [ValueError("fake state"), ExplorerError("fake base")])
 def test_error_without_its_own_answer_reaches_the_server(
-    platform: PlatformWrapper, cards: FakeCards, dspace_address: str, error: Exception
+    platform: PlatformWrapper, cards: FakeCards, dspace: DspaceConfig, error: Exception
 ) -> None:
     failing = _with_catalog_raising(platform, error)
-    app = create_app(lambda: failing, cards, dspace_address)
+    app = create_app(lambda: failing, cards, dspace)
     # The test client raises what the application passes on to the server.
     with TestClient(app) as client, pytest.raises(type(error)):
         client.get("/v1/search", params={"q": _QUERY})

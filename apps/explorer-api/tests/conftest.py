@@ -1,14 +1,16 @@
 """The application with the fake models, which only the tests of explorer-api build.
 
-The installed program will refuse a setup with a fake model when it starts.
+The command `explorer-api serve` refuses a setup with a fake model when it starts.
 """
 
+import logging
 from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from explorer.harvest.dspace import DspaceConfig
 from explorer.models.embedding import EncoderCache
 from explorer.registrations import builtin_registry
 from explorer.search.platform import PlatformWrapper
@@ -23,6 +25,7 @@ from explorer.testing.fake_index import (
     FakeDenseIndex,
 )
 from explorer_api.app import create_app
+from explorer_api.logs import QUERIES
 
 _SETUP = Path(__file__).parents[3] / "config" / "setups" / "bge-m3-dense.toml"
 
@@ -43,8 +46,8 @@ def cards() -> FakeCards:
 
 
 @pytest.fixture
-def dspace_address() -> str:
-    return "https://dspace.fake.test"
+def dspace() -> DspaceConfig:
+    return DspaceConfig(url="https://dspace.fake.test")
 
 
 @pytest.fixture
@@ -64,11 +67,11 @@ def platform(platform_over: PlatformFactory, access: FakeAccess) -> PlatformWrap
 
 
 @pytest.fixture
-def client_with(cards: FakeCards, dspace_address: str) -> Iterator[ClientFactory]:
+def client_with(cards: FakeCards, dspace: DspaceConfig) -> Iterator[ClientFactory]:
     clients: list[TestClient] = []
 
     def build(platform: PlatformWrapper) -> TestClient:
-        app = create_app(lambda: platform, cards, dspace_address)
+        app = create_app(lambda: platform, cards, dspace)
         # A 500 comes back as an answer, as a client sees it, not as an exception.
         client = TestClient(app, raise_server_exceptions=False)
         clients.append(client)
@@ -82,3 +85,14 @@ def client_with(cards: FakeCards, dspace_address: str) -> Iterator[ClientFactory
 @pytest.fixture
 def client(client_with: ClientFactory, platform: PlatformWrapper) -> TestClient:
     return client_with(platform)
+
+
+@pytest.fixture
+def clean_logging() -> Iterator[None]:
+    """Restore the handlers and levels that `configure_logging` replaces."""
+    root = logging.getLogger()
+    saved = (root.handlers[:], root.level, QUERIES.handlers[:], QUERIES.level)
+    yield
+    root.handlers[:], QUERIES.handlers[:] = saved[0], saved[2]
+    root.setLevel(saved[1])
+    QUERIES.setLevel(saved[3])

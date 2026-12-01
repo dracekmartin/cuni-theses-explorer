@@ -28,6 +28,7 @@ from explorer.domain import (
     ThesisId,
     Unavailable,
 )
+from explorer.harvest.dspace import DspaceConfig, thesis_page_url
 from explorer.search.candidates import ScoredThesis
 from explorer.search.platform import MAX_LIMIT, PlatformWrapper
 from explorer_api.logs import QUERIES, REQUEST_ID
@@ -80,15 +81,14 @@ class ErrorResponse(BaseModel):
 
 
 def create_app(
-    current_platform: Callable[[], PlatformWrapper], find_cards: CardLookup, dspace_address: str
+    current_platform: Callable[[], PlatformWrapper], find_cards: CardLookup, dspace: DspaceConfig
 ) -> FastAPI:
     """Return the application, whose endpoint searches with `current_platform()`.
 
     Args:
         current_platform: Returns the platform wrapper of the current setup.
         find_cards: Reads the cards of the theses that a search found.
-        dspace_address: The address of DSpace without a trailing slash, such as
-            `https://dspace.cuni.cz`, from which each thesis gets the link to its page.
+        dspace: The DSpace whose pages the links of the theses lead to.
     """
     app = FastAPI(title="Theses explorer", version=version("explorer-api"))
 
@@ -121,7 +121,7 @@ def create_app(
         cards = find_cards([thesis.thesis_id for thesis in found])
         # The visibility guard keeps only theses that the catalog knows, and the catalog
         # deletes no thesis, so a missing card is a fault and answers 500.
-        theses = [_hit(thesis, cards[thesis.thesis_id], dspace_address) for thesis in found]
+        theses = [_hit(thesis, cards[thesis.thesis_id], dspace) for thesis in found]
         return SearchResponse(fingerprint=platform.setup.fingerprint, theses=theses)
 
     @app.middleware("http")
@@ -156,11 +156,11 @@ def create_app(
 
 def specification() -> str:
     """Return the OpenAPI specification of the application as JSON indented by two spaces."""
-    document = create_app(_no_search, _no_cards, "https://dspace.cuni.cz").openapi()
+    document = create_app(_no_search, _no_cards, DspaceConfig()).openapi()
     return json.dumps(document, indent=2, ensure_ascii=False) + "\n"
 
 
-def _hit(thesis: ScoredThesis, card: Card, dspace_address: str) -> ThesisHit:
+def _hit(thesis: ScoredThesis, card: Card, dspace: DspaceConfig) -> ThesisHit:
     return ThesisHit(
         thesis_id=thesis.thesis_id,
         version=thesis.version,
@@ -172,8 +172,7 @@ def _hit(thesis: ScoredThesis, card: Card, dspace_address: str) -> ThesisHit:
         faculty=card.faculty,
         thesis_type=card.thesis_type,
         defence_status=card.defence_status,
-        # The page that `DspaceClient.page_exists` checks in the harvest.
-        dspace_url=f"{dspace_address}/handle/{thesis.thesis_id}",
+        dspace_url=thesis_page_url(dspace, thesis.thesis_id),
     )
 
 

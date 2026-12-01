@@ -8,6 +8,8 @@ scope = "../../eval/v1/corpus.txt"
 files = "../../data/explorer"
 chunkings = ["../chunkings/sentences_1000.toml"]
 index_specs = ["../index-specs/chunks-1000.bge-m3.toml"]
+# The setup of the search for everyone, the one that the API serves.
+default_setup = "../setups/bge-m3-dense.toml"
 
 [database]
 host = "127.0.0.1"

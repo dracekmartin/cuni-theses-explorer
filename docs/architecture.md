@@ -511,13 +511,13 @@ the DSpace searcher, together with a key in the setup file that names the search
 The package `explorer_api` holds the program `explorer-api`.
 
 - `app`: `create_app` builds the FastAPI application from a function that returns the
-  current platform wrapper, a function that reads the cards of theses and the address of
-  DSpace. The platform comes from a function, so the program can load the setups again
+  current platform wrapper, a function that reads the cards of theses and the configuration
+  of DSpace. The platform comes from a function, so the program can load the setups again
   while the API runs. `GET /v1/search` takes the query `q`, the language of the UI `lang`
   (`cs`, `sk` or `en`) and `limit` (1 to 100, 20 by default). It returns the fingerprint
   of the setup and the theses, each with its id, version and score, the card of its
-  current version from `explorer.catalog.cards` and the link to its page in DSpace,
-  `<address>/handle/<id>`. A thesis without a card answers 500: the visibility guard keeps
+  current version from `explorer.catalog.cards` and the link to its page in DSpace from
+  `thesis_page_url` of `explorer.harvest.dspace`. A thesis without a card answers 500: the visibility guard keeps
   only theses that the catalog knows, and the catalog deletes no thesis. One handler turns errors into answers:
   `InvalidRequest` gets 400, `NotFound` 404, `Unavailable` and `ConfigurationError` 503
   with a general message and an error in the log, and any other exception 500 with
@@ -530,8 +530,16 @@ The package `explorer_api` holds the program `explorer-api`.
   the setup only to `explorer.queries`, which does not propagate its records to the root
   logger. A refused query goes to no log. `configure_logging` writes both logs to standard
   error, the log of queries with the time only to the minute.
-- `cli`: `explorer-api openapi` writes `apps/explorer-api/openapi.json`, and a test fails
-  when the file differs from the code.
+- `start`: `open_app` gives the application over the database of a deployment. It checks
+  that the database has exactly the migrations of the program, loads the default setup of
+  the deployment and refuses a setup with a fake part. The link of each thesis leads to the
+  DSpace in `[dspace]` of the deployment.
+- `cli`: `explorer-api serve` runs the application of `open_app` in uvicorn, with
+  `log_config=None` and without its access log (decision 0017). A wrong configuration,
+  a missing build of an index spec, a setup with a fake part or a port that uvicorn cannot
+  listen on ends it with 78, a database that does not answer with 75.
+  `explorer-api openapi` writes `apps/explorer-api/openapi.json`, and a test fails when the
+  file differs from the code.
 
 #### Interfaces at the points of replacement
 
@@ -1125,9 +1133,10 @@ notebook and the nodes of the cluster, and each measurement names its hardware.
 
 ### 6.2 Deployment configuration
 
-The deployment configuration names what a deployment serves: the default setup or the
-fallback setup without the reranker, the map version the web UI shows, whether the
-overview runs, and where the models run (in process, our own model server, TEI or vLLM)
+The deployment configuration names what a deployment serves: the setup in `default_setup`,
+which is the default setup or the fallback setup without the reranker, the map version the
+web UI shows, whether the overview runs, and where the models run (in process, our own
+model server, TEI or vLLM)
 with the revisions their adapters serve. It also names the database without its password
 and the level of logs. The programs read it when they start, so a change takes effect with
 their restart. The files lie in `config/deployment/`, one for each deployment, and the

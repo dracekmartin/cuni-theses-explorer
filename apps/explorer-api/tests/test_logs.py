@@ -9,6 +9,7 @@ from starlette.types import Receive, Scope, Send
 
 from explorer.deployment import LoggingConfig
 from explorer.domain import ThesisAccess, ThesisId
+from explorer.harvest.dspace import DspaceConfig
 from explorer.search.platform import PlatformWrapper
 from explorer.search.visibility import AccessLookup
 from explorer.testing.fake_access import FakeAccess
@@ -134,12 +135,12 @@ def test_records_of_one_request_carry_its_id(
 
 
 def test_server_gets_the_request_id_with_an_exception(
-    platform: PlatformWrapper, cards: FakeCards, dspace_address: str
+    platform: PlatformWrapper, cards: FakeCards, dspace: DspaceConfig
 ) -> None:
     def broken(_ids: Collection[ThesisId]) -> dict[ThesisId, ThesisAccess]:
         raise ValueError("fake impossible state")
 
-    app = create_app(lambda: PlatformWrapper(platform.setup, broken), cards, dspace_address)
+    app = create_app(lambda: PlatformWrapper(platform.setup, broken), cards, dspace)
     seen: list[str | None] = []
 
     # Stands in for uvicorn, which logs the traceback of a 500 after the application.
@@ -178,16 +179,6 @@ def test_query_and_thesis_text_never_reach_the_general_log(
 
 def test_query_log_passes_nothing_to_the_general_log() -> None:
     assert QUERIES.propagate is False
-
-
-@pytest.fixture
-def clean_logging() -> Iterator[None]:
-    root = logging.getLogger()
-    saved = (root.handlers[:], root.level, QUERIES.handlers[:], QUERIES.level)
-    yield
-    root.handlers[:], QUERIES.handlers[:] = saved[0], saved[2]
-    root.setLevel(saved[1])
-    QUERIES.setLevel(saved[3])
 
 
 @pytest.mark.usefixtures("clean_logging")

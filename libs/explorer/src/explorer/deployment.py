@@ -53,6 +53,8 @@ class DeploymentConfig(ConfigModel):
     # The files of the index specs whose builds `explorer-batch index build` starts and
     # keeps in step with their chunks.
     index_specs: tuple[Path, ...] = ()
+    # The file of the setup that `explorer-api serve` gives to everyone.
+    default_setup: Path | None = None
     models: ModelsConfig = ModelsConfig()
 
 
@@ -101,6 +103,12 @@ class Deployment:
         if self.config.files is None:
             raise ConfigurationError("the deployment names no folder in files")
         return self.config.files
+
+    def require_default_setup(self) -> Path:
+        """Return the file of `default_setup`, or raise ConfigurationError when it is not set."""
+        if self.config.default_setup is None:
+            raise ConfigurationError("the deployment names no setup in default_setup")
+        return self.config.default_setup
 
 
 def load_deployment(option: Path | None, environment: Mapping[str, str]) -> Deployment:
