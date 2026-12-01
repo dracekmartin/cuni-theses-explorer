@@ -10,13 +10,12 @@ from typing import Annotated, NoReturn
 
 import typer
 
-from explorer.catalog.scope import read_scope
 from explorer.catalog.sync import synchronize
 from explorer.catalog.texts import list_body_texts
 from explorer.db.connection import connect
 from explorer.db.migrations import migrate
-from explorer.deployment import Deployment, LoggingConfig, load_deployment, relative_path
-from explorer.domain import ConfigurationError, ThesisId, Unavailable
+from explorer.deployment import Deployment, LoggingConfig, load_deployment
+from explorer.domain import ConfigurationError, Unavailable
 from explorer.harvest.dspace import DspaceClient
 from explorer.texts.chunker import chunk_texts
 from explorer.texts.chunking import load_chunking
@@ -86,7 +85,7 @@ def sync(
     if full and since is not None:
         raise typer.BadParameter("--full reads every record, it takes no --from")
     deployment = _start_command(ctx)
-    scope = _scope(ctx, deployment)
+    scope = deployment.read_scope()
     with (
         batch_run(deployment, "sync") as run,
         DspaceClient(deployment.config.dspace, wait=run.stop.wait) as client,
@@ -107,8 +106,8 @@ def sync(
 def extract(ctx: typer.Context) -> None:
     """Store the texts of the public theses in scope and delete the texts nobody needs."""
     deployment = _start_command(ctx)
-    scope = _scope(ctx, deployment)
-    storage = TextStorage(_files(ctx, deployment))
+    scope = deployment.read_scope()
+    storage = TextStorage(deployment.require_files())
     with (
         batch_run(deployment, "extract") as run,
         DspaceClient(deployment.config.dspace, wait=run.stop.wait) as client,
@@ -121,13 +120,9 @@ def extract(ctx: typer.Context) -> None:
 def chunk(ctx: typer.Context) -> None:
     """Split the stored texts into the chunks of every chunking of the deployment."""
     deployment = _start_command(ctx)
-    scope = _scope(ctx, deployment)
-    storage = TextStorage(_files(ctx, deployment))
-    option = _options(ctx).config
-    chunkings = [
-        load_chunking(relative_path(option, os.environ, path))
-        for path in deployment.config.chunkings
-    ]
+    scope = deployment.read_scope()
+    storage = TextStorage(deployment.require_files())
+    chunkings = [load_chunking(path) for path in deployment.config.chunkings]
     if not chunkings:
         raise ConfigurationError("the deployment names no chunking in chunkings")
     with batch_run(deployment, "chunk") as run:
@@ -159,20 +154,6 @@ def _start_command(ctx: typer.Context) -> Deployment:
     deployment = load_deployment(_options(ctx).config, os.environ)
     _configure_logging(deployment.config.logging)
     return deployment
-
-
-def _scope(ctx: typer.Context, deployment: Deployment) -> frozenset[ThesisId] | None:
-    scope = deployment.config.scope
-    if scope is None:
-        return None
-    return read_scope(relative_path(_options(ctx).config, os.environ, scope))
-
-
-def _files(ctx: typer.Context, deployment: Deployment) -> Path:
-    files = deployment.config.files
-    if files is None:
-        raise ConfigurationError("the deployment names no folder in files")
-    return relative_path(_options(ctx).config, os.environ, files)
 
 
 def _configure_logging(config: LoggingConfig) -> None:

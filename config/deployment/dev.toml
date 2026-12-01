@@ -1,8 +1,9 @@
 # The notebook: the database of `docker compose up --wait db`, with its password in the
 # environment variable EXPLORER_DATABASE_PASSWORD.
 
-# Paths count from this file. Only the corpus of the evaluation set v1 gets texts, chunks
-# and indexes, the catalog holds every thesis. The texts lie in data/, outside git.
+# Paths count from the folder of this file. Only the corpus of the evaluation set v1 gets
+# texts, chunks and indexes, the catalog holds every thesis. The texts lie in data/,
+# outside git.
 scope = "../../eval/v1/corpus.txt"
 files = "../../data/explorer"
 chunkings = ["../chunkings/sentences_1000.toml"]

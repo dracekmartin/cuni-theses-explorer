@@ -1,20 +1,23 @@
-"""What one deployment serves: its configuration file and its secrets from the environment."""
+"""The deployment configuration, the scope and the secrets that a program reads when it starts."""
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 
 from pydantic import Field, SecretStr
 
 from explorer.config import ConfigModel, load_toml, validate
 from explorer.db.connection import DatabaseConfig
-from explorer.domain import ConfigurationError
+from explorer.domain import ConfigurationError, ThesisId
 from explorer.harvest.dspace import DspaceConfig
 from explorer.models.embedding import Device
 
 CONFIG_VARIABLE = "EXPLORER_CONFIG"
 _PREFIX = "EXPLORER_"
+# A handle of DSpace, such as 20.500.11956/184050, or the id of a synthetic thesis.
+_ID = re.compile(r"\d+(\.\d+)*/\d+|fake-[A-Za-z0-9-]+")
 
 
 class LoggingConfig(ConfigModel):
@@ -30,13 +33,18 @@ class ModelsConfig(ConfigModel):
 
 
 class DeploymentConfig(ConfigModel):
-    """The content of the configuration file of a deployment."""
+    """The content of the configuration file of a deployment.
+
+    A relative path in the file counts from the folder of the file. A configuration that
+    `load_deployment` returns holds the paths joined to that folder, and its callers use
+    them as they are.
+    """
 
     database: DatabaseConfig
     logging: LoggingConfig = LoggingConfig()
     dspace: DspaceConfig = DspaceConfig()
-    # Paths relative to the configuration file. The scope is a file with the ids of the
-    # theses that get texts, chunks and indexes, without it every thesis gets them.
+    # A file with the ids of the theses that get texts, chunks and indexes and whose pages
+    # the full harvest checks. Without it the scope holds every thesis.
     scope: Path | None = None
     # The folder of the file storage, which holds the texts of theses.
     files: Path | None = None
@@ -59,16 +67,48 @@ class Deployment:
     config: DeploymentConfig
     secrets: Secrets
 
+    def read_scope(self) -> frozenset[ThesisId] | None:
+        """Return the ids in the file of `scope`, or None when the configuration names none.
+
+        The file holds one id per line. Empty lines and lines that start with `#` count for
+        nothing. A file that cannot be read, a line that is no id and a file without an id
+        are configuration errors.
+        """
+        path = self.config.scope
+        if path is None:
+            return None
+        try:
+            text = path.read_text(encoding="utf-8-sig")
+        except OSError as err:
+            raise ConfigurationError(f"{path}: cannot read the scope ({err.strerror})") from err
+        ids: set[ThesisId] = set()
+        for number, line in enumerate(text.splitlines(), start=1):
+            value = line.strip()
+            if not value or value.startswith("#"):
+                continue
+            if not _ID.fullmatch(value):
+                raise ConfigurationError(f"{path}:{number}: not an id of a thesis")
+            ids.add(ThesisId(value))
+        if not ids:
+            raise ConfigurationError(f"{path}: the scope names no thesis")
+        return frozenset(ids)
+
+    def require_files(self) -> Path:
+        """Return the folder of `files`, or raise a configuration error when it is not set."""
+        if self.config.files is None:
+            raise ConfigurationError("the deployment names no folder in files")
+        return self.config.files
+
 
 def load_deployment(option: Path | None, environment: Mapping[str, str]) -> Deployment:
-    """Return the deployment named by the option `--config` or else by `EXPLORER_CONFIG`."""
+    """Return the deployment named by the option `--config` or else by `EXPLORER_CONFIG`.
+
+    It joins each relative path of the configuration to the folder of the file and keeps an
+    absolute path as it is.
+    """
     path = option or _path_from(environment)
-    return Deployment(load_toml(path, DeploymentConfig), read_secrets(environment))
-
-
-def relative_path(option: Path | None, environment: Mapping[str, str], path: Path) -> Path:
-    """Return a path of the configuration, which counts from the folder of its file."""
-    return (option or _path_from(environment)).parent / path
+    config = load_toml(path, DeploymentConfig)
+    return Deployment(_join_paths(config, path.parent), read_secrets(environment))
 
 
 def read_secrets(environment: Mapping[str, str]) -> Secrets:
@@ -89,3 +129,20 @@ def _path_from(environment: Mapping[str, str]) -> Path:
     if not value:
         raise ConfigurationError(f"no deployment configuration: use --config or {CONFIG_VARIABLE}")
     return Path(value)
+
+
+def _join_paths[M: ConfigModel](config: M, folder: Path) -> M:
+    # The values decide what a path is, not a list of fields, so a path field added later,
+    # also in a table, counts from the folder of the file too.
+    update: dict[str, object] = {}
+    for name, value in config:
+        if isinstance(value, Path):
+            update[name] = folder / value
+        elif isinstance(value, tuple):
+            items = cast("tuple[object, ...]", value)
+            paths = [item for item in items if isinstance(item, Path)]
+            if len(paths) == len(items):
+                update[name] = tuple(folder / path for path in paths)
+        elif isinstance(value, ConfigModel):
+            update[name] = _join_paths(value, folder)
+    return config.model_copy(update=update)

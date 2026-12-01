@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from explorer.deployment import load_deployment, read_secrets, relative_path
+from explorer.deployment import Deployment, load_deployment, read_secrets
 from explorer.domain import ConfigurationError
 from explorer.texts.chunking import load_chunking
 
@@ -10,10 +10,16 @@ _MARKER = "zz-marker-value-zz"
 _CONFIG = '[database]\nhost = "db"\nname = "explorer"\nuser = "explorer"\n'
 
 
-def _config_file(tmp_path: Path) -> Path:
+def _config_file(tmp_path: Path, paths: str = "") -> Path:
     path = tmp_path / "deployment.toml"
-    path.write_text(_CONFIG, encoding="utf-8")
+    path.write_text(paths + _CONFIG, encoding="utf-8")
     return path
+
+
+def _load_with_scope(tmp_path: Path, text: str) -> Deployment:
+    (tmp_path / "corpus.txt").write_text(text, encoding="utf-8")
+    config = _config_file(tmp_path, 'scope = "corpus.txt"\n')
+    return load_deployment(config, {"EXPLORER_DATABASE_PASSWORD": "x"})
 
 
 def test_password_comes_from_its_variable() -> None:
@@ -81,20 +87,62 @@ def test_no_configuration_is_a_configuration_error() -> None:
 
 
 def test_paths_count_from_the_folder_of_the_configuration(tmp_path: Path) -> None:
-    config = tmp_path / "deployment" / "dev.toml"
-    environment = {"EXPLORER_CONFIG": str(tmp_path / "other.toml")}
-    assert relative_path(config, environment, Path("corpus.txt")) == config.parent / "corpus.txt"
-    assert relative_path(None, environment, Path("corpus.txt")) == tmp_path / "corpus.txt"
+    folder = tmp_path / "deployment"
+    folder.mkdir()
+    absolute = (tmp_path / "a.toml").as_posix()
+    paths = f'scope = "corpus.txt"\nfiles = "../data"\nchunkings = ["{absolute}"]\n'
+    config = _config_file(folder, paths)
+    environment = {"EXPLORER_DATABASE_PASSWORD": "x"}
+    for deployment in (
+        load_deployment(config, environment),
+        load_deployment(None, environment | {"EXPLORER_CONFIG": str(config)}),
+    ):
+        assert deployment.config.scope == folder / "corpus.txt"
+        assert deployment.require_files() == folder / ".." / "data"
+        # An absolute path stays as it is.
+        assert deployment.config.chunkings == (tmp_path / "a.toml",)
+
+
+def test_configuration_without_paths_has_no_scope_and_no_files(tmp_path: Path) -> None:
+    deployment = load_deployment(_config_file(tmp_path), {"EXPLORER_DATABASE_PASSWORD": "x"})
+    assert deployment.read_scope() is None
+    assert deployment.config.chunkings == ()
+    with pytest.raises(ConfigurationError, match="names no folder in files"):
+        deployment.require_files()
 
 
 def test_configuration_of_the_repository_names_existing_files() -> None:
     config = Path(__file__).parents[3] / "config" / "deployment" / "dev.toml"
     deployment = load_deployment(config, {"EXPLORER_DATABASE_PASSWORD": "x"})
-    scope = deployment.config.scope
+    scope = deployment.read_scope()
     assert scope is not None
-    assert relative_path(config, {}, scope).is_file()
+    assert len(scope) == 5029
     assert deployment.config.files is not None
-    names = [
-        load_chunking(relative_path(config, {}, path)).name for path in deployment.config.chunkings
-    ]
+    names = [load_chunking(path).name for path in deployment.config.chunkings]
     assert names == ["sentences_1000"]
+    # A tuple of texts is no path and stays as it is.
+    assert deployment.config.dspace.thesis_collections[0] == "Kvalifikační práce"
+
+
+def test_empty_lines_and_comments_of_the_scope_count_for_nothing(tmp_path: Path) -> None:
+    deployment = _load_with_scope(tmp_path, "# corpus\n20.500.11956/1\n\nfake-0002\n  \n")
+    assert deployment.read_scope() == {"20.500.11956/1", "fake-0002"}
+
+
+def test_line_of_the_scope_that_is_no_id_names_its_number(tmp_path: Path) -> None:
+    deployment = _load_with_scope(tmp_path, "fake-0001\nNázev práce\n")
+    with pytest.raises(ConfigurationError, match=r"corpus.txt:2: not an id"):
+        deployment.read_scope()
+
+
+def test_scope_without_an_id_is_refused(tmp_path: Path) -> None:
+    deployment = _load_with_scope(tmp_path, "# nothing\n")
+    with pytest.raises(ConfigurationError, match="names no thesis"):
+        deployment.read_scope()
+
+
+def test_missing_scope_file_is_a_configuration_error(tmp_path: Path) -> None:
+    config = _config_file(tmp_path, 'scope = "missing.txt"\n')
+    deployment = load_deployment(config, {"EXPLORER_DATABASE_PASSWORD": "x"})
+    with pytest.raises(ConfigurationError, match="cannot read the scope"):
+        deployment.read_scope()
