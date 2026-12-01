@@ -8,6 +8,12 @@ current access status in the catalog, and no setup can turn it off.
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import replace
 
+from psycopg import Connection
+from psycopg.rows import TupleRow
+from psycopg_pool import ConnectionPool
+
+from explorer.catalog.access import current_access
+from explorer.db.connection import borrow_connection
 from explorer.domain import AccessStatus, ThesisAccess, ThesisId
 from explorer.search.candidates import ScoredChunk, ScoredThesis, ThesisRanking
 
@@ -16,6 +22,21 @@ type AccessLookup = Callable[[Collection[ThesisId]], Mapping[ThesisId, ThesisAcc
 
 A thesis that the catalog does not know is missing from the result.
 """
+
+
+def build_access_lookup(pool: ConnectionPool[Connection[TupleRow]]) -> AccessLookup:
+    """Return an `AccessLookup` that reads the catalog with a connection of `pool` per call.
+
+    Each call borrows a connection, so threads of the API can search at once. The lookup
+    raises what `borrow_connection` raises, such as `Unavailable` for a lost connection or
+    a pool without a free connection in time.
+    """
+
+    def look_up(thesis_ids: Collection[ThesisId]) -> Mapping[ThesisId, ThesisAccess]:
+        with borrow_connection(pool, "cannot read the access of theses") as connection:
+            return current_access(connection, thesis_ids)
+
+    return look_up
 
 
 def hide_unpublished(

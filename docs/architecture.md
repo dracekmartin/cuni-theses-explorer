@@ -490,7 +490,11 @@ The package `explorer.search` holds the search core. Its modules on the critical
   of a locked text. A thesis that the search found only through dropped chunks goes too.
   A thesis that keeps some of its chunks keeps its score, so until its index catches up it
   can rank by a chunk that is hidden now. That takes metadata chunks, and the critical path
-  has only body chunks.
+  has only body chunks. `build_access_lookup` reads the access status from the catalog
+  with a connection of the pool for each search. A flow test of scenario S6 over the
+  synthetic corpus checks that the first full synchronization after a change hides
+  a withdrawn thesis and the body chunks of a locked text, that the next runs of the chunker and the
+  builder delete their entries, and that a corrected thesis shows only in its new version.
 - `platform`: the platform wrapper. It takes a limit of 1 to 100 theses, as many as a TREC
   run of the evaluation keeps. It checks and analyzes the query, asks the searcher for 100
   theses more than the limit, and asks the catalog for the access status of the theses it
