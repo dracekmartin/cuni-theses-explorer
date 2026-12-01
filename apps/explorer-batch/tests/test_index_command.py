@@ -7,10 +7,10 @@ from psycopg import sql
 
 from explorer.db.connection import DatabaseConfig, connect
 from explorer.indexes.builds import CurrentBuild, find_current_build, schema_of_build
+from explorer.stopping import StopFlag
 from explorer.testing.corpus import corpus_thesis, fill_chunks
 from explorer.testing.database import TEST_PASSWORD
 from explorer.testing.fake_dspace import FakeDspace
-from explorer_batch.batch import StopFlag
 from explorer_batch.cli import EXIT_CONFIGURATION, EXIT_LATER, main
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures("clean_environment")]

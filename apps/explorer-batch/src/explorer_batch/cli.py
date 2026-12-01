@@ -1,9 +1,6 @@
 """The program explorer-batch: batch work for cron and for jobs on the cluster."""
 
-import logging
-import os
 import sys
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, NoReturn
@@ -14,7 +11,6 @@ from explorer.catalog.sync import synchronize
 from explorer.catalog.texts import list_body_texts
 from explorer.db.connection import connect, set_index_build_limits
 from explorer.db.migrations import migrate
-from explorer.deployment import Deployment, LoggingConfig, load_deployment
 from explorer.domain import ConfigurationError, Unavailable
 from explorer.harvest.dspace import DspaceClient
 from explorer.indexes.builders import INDEX_BUILDER
@@ -22,11 +18,12 @@ from explorer.indexes.builds import find_or_start_build
 from explorer.indexes.specs import load_index_spec
 from explorer.models.embedding import EncoderCache
 from explorer.registrations import builtin_registry
+from explorer.stopping import EXIT_CONFIGURATION, EXIT_LATER
 from explorer.texts.chunker import chunk_texts
 from explorer.texts.chunking import load_chunking
 from explorer.texts.extractor import extract_texts
 from explorer.texts.storage import TextStorage
-from explorer_batch.batch import EXIT_CONFIGURATION, EXIT_LATER, batch_run
+from explorer_batch.batch import MainOptions, batch_run, configure_logging, start_command
 from explorer_batch.embed import build_embed_app
 
 __all__ = ["EXIT_CONFIGURATION", "EXIT_LATER", "app", "main"]
@@ -43,11 +40,7 @@ index_app = typer.Typer(
     no_args_is_help=True, pretty_exceptions_enable=False, help="The builds of the index specs."
 )
 app.add_typer(index_app, name="index")
-
-
-@dataclass(frozen=True, slots=True)
-class _Options:
-    config: Path | None
+app.add_typer(build_embed_app(start_command, configure_logging), name="embed")
 
 
 @app.callback()
@@ -60,13 +53,13 @@ def start(
 ) -> None:
     """Batch work over the catalog, the texts and the indexes."""
     # Loaded by the command, so that --help of a command works without a configuration.
-    ctx.obj = _Options(config)
+    ctx.obj = MainOptions(config)
 
 
 @db_app.command("migrate")
 def db_migrate(ctx: typer.Context) -> None:
     """Apply the migrations that the database lacks."""
-    deployment = _start_command(ctx)
+    deployment = start_command(ctx)
     database = deployment.config.database
     with connect(database, deployment.secrets.database_password) as connection:
         applied = migrate(connection)
@@ -98,7 +91,7 @@ def sync(
     """Bring the catalog in step with DSpace, continuing a stopped run."""
     if full and since is not None:
         raise typer.BadParameter("--full reads every record, it takes no --from")
-    deployment = _start_command(ctx)
+    deployment = start_command(ctx)
     scope = deployment.read_scope()
     with (
         batch_run(deployment, "sync") as run,
@@ -119,7 +112,7 @@ def sync(
 @app.command("extract")
 def extract(ctx: typer.Context) -> None:
     """Store the texts of the public theses in scope and delete the texts nobody needs."""
-    deployment = _start_command(ctx)
+    deployment = start_command(ctx)
     scope = deployment.read_scope()
     storage = TextStorage(deployment.require_files())
     with (
@@ -133,7 +126,7 @@ def extract(ctx: typer.Context) -> None:
 @app.command("chunk")
 def chunk(ctx: typer.Context) -> None:
     """Split the stored texts into the chunks of every chunking of the deployment."""
-    deployment = _start_command(ctx)
+    deployment = start_command(ctx)
     scope = deployment.read_scope()
     storage = TextStorage(deployment.require_files())
     chunkings = [load_chunking(path) for path in deployment.config.chunkings]
@@ -153,7 +146,7 @@ def index_build(ctx: typer.Context) -> None:
 
     A stopped run leaves the rest of the current spec and the specs after it to the next run.
     """
-    deployment = _start_command(ctx)
+    deployment = start_command(ctx)
     specs = [load_index_spec(path) for path in deployment.config.index_specs]
     if not specs:
         raise ConfigurationError("the deployment names no index spec in index_specs")
@@ -188,31 +181,6 @@ def main() -> None:
         _exit(EXIT_LATER, f"unavailable, run again later: {err}")
 
 
-def _options(ctx: typer.Context) -> _Options:
-    options = ctx.find_object(_Options)
-    if options is None:
-        raise TypeError("the main command did not store its options")
-    return options
-
-
-def _start_command(ctx: typer.Context) -> Deployment:
-    deployment = load_deployment(_options(ctx).config, os.environ)
-    _configure_logging(deployment.config.logging)
-    return deployment
-
-
-def _configure_logging(config: LoggingConfig) -> None:
-    logging.basicConfig(
-        level=config.level,
-        stream=sys.stderr,
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-    )
-
-
 def _exit(code: int, message: str) -> NoReturn:
     typer.echo(message, err=True)
     sys.exit(code)
-
-
-# At the end and not at the top: the group takes the functions defined above.
-app.add_typer(build_embed_app(_start_command, _configure_logging), name="embed")
