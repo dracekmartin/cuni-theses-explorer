@@ -3,9 +3,10 @@
 A setup rewritten from an experiment passes its regression only when it ranks like the
 setup of the experiment, and two builds of one index spec are interchangeable only when
 their runs rank alike. Both cases compare two results files that `eval/score.py` scored for
-the same version. The means of MRR@10 and nDCG@10 come from the results files. The
-randomization tests and the mean rank-biased overlap come from `eval/compare_runs.py`, which
-runs as a program of its own, so every metric has one implementation, in `eval/`.
+the same version. The means of MRR@10 and nDCG@10 come from the results files, which
+`score_results` lets `eval/score.py` fill. The randomization tests and the mean rank-biased
+overlap come from `eval/compare_runs.py`. Both scripts run as programs of their own, so
+every metric has one implementation, in `eval/`.
 """
 
 import os
@@ -166,14 +167,32 @@ def _compare_means(name: str, first: float | None, second: float | None) -> Crit
     return Criterion(name, difference, difference <= MAX_DIFFERENCE)
 
 
+def score_results(root: Path, version: str, results: Path) -> None:
+    """Let `eval/score.py` write the metrics of `version` into the results file `results`.
+
+    Raises:
+        ConfigurationError: `eval/score.py` cannot score the file.
+        Unavailable: `eval/score.py` did not finish in time.
+    """
+    _run_eval_script(root, "score.py", ["--version", version, "--results", results.as_posix()])
+
+
 def _run_compare_runs(root: Path, version: str, baseline: str, run: str) -> _RunTests:
-    script = root / "eval" / "compare_runs.py"
-    command = [sys.executable, str(script), "--version", version, baseline, run]
+    output = _run_eval_script(root, "compare_runs.py", ["--version", version, baseline, run])
+    try:
+        return _RunTests.model_validate_json(output)
+    except ValidationError:
+        raise ConfigurationError("eval/compare_runs.py printed no comparison") from None
+
+
+def _run_eval_script(root: Path, name: str, arguments: list[str]) -> str:
+    """Return what a script of `eval/` printed, after it ended with 0."""
+    command = [sys.executable, str(root / "eval" / name), *arguments]
     # Without UTF-8 the script would write an error in the code page of Windows, and a path
     # with a letter such as á in it would not decode.
     environment = {**os.environ, "PYTHONIOENCODING": "utf-8"}
     try:
-        # The script of this repository with the paths of runs from results files.
+        # A script of this repository with paths of results files and runs.
         completed = subprocess.run(  # noqa: S603
             command,
             capture_output=True,
@@ -184,13 +203,8 @@ def _run_compare_runs(root: Path, version: str, baseline: str, run: str) -> _Run
             check=False,
         )
     except subprocess.TimeoutExpired:
-        raise Unavailable(
-            f"eval/compare_runs.py did not finish within {_TIMEOUT_SECONDS} s"
-        ) from None
+        raise Unavailable(f"eval/{name} did not finish within {_TIMEOUT_SECONDS} s") from None
     if completed.returncode != 0:
         lines = completed.stderr.strip().splitlines()
-        raise ConfigurationError(f"eval/compare_runs.py: {lines[-1] if lines else 'failed'}")
-    try:
-        return _RunTests.model_validate_json(completed.stdout)
-    except ValidationError:
-        raise ConfigurationError("eval/compare_runs.py printed no comparison") from None
+        raise ConfigurationError(f"eval/{name}: {lines[-1] if lines else 'failed'}")
+    return completed.stdout

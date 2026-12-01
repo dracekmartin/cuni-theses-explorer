@@ -980,6 +980,18 @@ of the two rankings of a query is at least 0.9. It exits with 1 when a criterion
 Two builds of one index spec are interchangeable when their runs pass, and these are also
 the criteria of the regression of a setup against experiment 05.
 
+`explorer-eval setups regression --setup <setup> --eval-version <version> --baseline
+<results file>` runs a setup, lets `eval/score.py` score the run, compares it with the
+baseline and writes the verdict `config/setups/<setup>.verdict.json`, a failed one too.
+The verdict records the criteria and a fingerprint of the setup file, the files of its index
+specs and the model and revision of each index build. The function that opens the setup for
+the command has to give the model of every index spec that the setup searches, from the
+manifest of its build, and the regression refuses a setup without them. `explorer-eval
+setups check` computes the fingerprint again without a database, from the files and the
+models in the verdict. It fails when a verdict failed, names another setup than its file or
+no longer matches, and it cannot see a new build with another model while the files stay
+the same.
+
 ### 5.5 An overview
 
 ![Runtime of an overview](diagrams/runtime-overview.svg)

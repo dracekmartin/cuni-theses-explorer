@@ -17,7 +17,7 @@ from explorer.search.platform import PlatformWrapper
 from explorer.search.setups import load_setup
 from explorer.testing.fake_access import FakeAccess
 from explorer.testing.fake_index import SAMPLE_CHUNKS, FakeCurrentBuilds, sample_index
-from explorer_eval.cli import create_app
+from explorer_eval.cli import OpenSetup, create_app
 
 _SETUP = Path(__file__).parents[3] / "config" / "setups" / "bge-m3-dense.toml"
 
@@ -37,11 +37,11 @@ def main() -> None:
     platform = PlatformWrapper(setup, wait_and_find_access)
 
     @contextmanager
-    def open_platform(name: str) -> Generator[PlatformWrapper]:
+    def open_setup(name: str) -> Generator[OpenSetup]:
         del name
-        yield platform
+        yield OpenSetup(platform, {})
 
-    app = create_app(open_platform, Path(sys.argv[1]))
+    app = create_app(open_setup, Path(sys.argv[1]))
     app(["run", "--setup", setup.name, "--eval-version", "v1"], prog_name="explorer-eval")
 
 

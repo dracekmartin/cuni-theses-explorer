@@ -28,6 +28,9 @@ and ideation documents live in the sibling repo `dracekmartin/diplomkaManagement
   `index-specs/` with one file per index spec
 - `config/setups/`: one file per search setup. A setup with a reported result is never
   edited, a change makes a new file
+- `config/setups/<setup>.verdict.json`: the verdict of the regression of a setup, written
+  only by `explorer-eval setups regression`. `explorer-eval setups check` fails when the
+  setup or its index specs changed after it
 - `libs/`, `apps/`: the application code, a uv workspace, with its rules in
   `.claude/rules/application.md`
 - `apps/explorer-search`: the terminal client of the API. It depends on no package of the

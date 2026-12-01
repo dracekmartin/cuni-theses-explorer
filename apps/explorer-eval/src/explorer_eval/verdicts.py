@@ -1,0 +1,191 @@
+"""Verdicts of the regression of setups, one JSON file next to each setup file that has one.
+
+A regression runs a setup on a version of the evaluation set and compares its run with the
+run of a baseline, such as the setup of experiment 05 that the setup was rewritten from, by
+the criteria of `explorer_eval.comparison`. The verdict `config/setups/<setup>.verdict.json`
+records the criteria and a fingerprint of what decides the ranking: the setup file, the
+files of its index specs, and the model and revision that embedded each index build. Index
+builds and snapshots stay out of the fingerprint, so a check without a database computes it
+again from the files and the models that the verdict records. A setup file or an index spec
+changed after the regression then no longer matches the verdict.
+"""
+
+import hashlib
+import json
+import os
+from collections.abc import Mapping
+from pathlib import Path
+
+from pydantic import BaseModel, ConfigDict, ValidationError
+
+from explorer.domain import ConfigurationError
+from explorer_eval.comparison import Comparison
+
+# Relative to the root of the repository.
+SETUPS = Path("config/setups")
+INDEX_SPECS = Path("config/index-specs")
+
+
+class ModelRevision(BaseModel):
+    """The model and its revision that embedded the chunks of one index build."""
+
+    model_config = ConfigDict(frozen=True)
+
+    model: str
+    revision: str
+
+
+class CriterionRecord(BaseModel):
+    """A criterion of `explorer_eval.comparison.Criterion` as the verdict file holds it."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    value: float | None
+    passed: bool
+    queries: int | None
+
+
+class Verdict(BaseModel):
+    """The content of a verdict file."""
+
+    model_config = ConfigDict(frozen=True)
+
+    setup: str
+    eval_version: str
+    # The results files of the baseline and of the setup, relative to the root.
+    baseline: str
+    candidate: str
+    # The model of each index spec that the setup searched, by the name of the spec.
+    models: dict[str, ModelRevision]
+    fingerprint: str
+    criteria: tuple[CriterionRecord, ...]
+    passed: bool
+
+
+def build_verdict_path(root: Path, setup: str) -> Path:
+    """Return the path of the verdict of `setup`, such as `config/setups/<setup>.verdict.json`."""
+    return root / SETUPS / f"{setup}.verdict.json"
+
+
+def compute_verdict_fingerprint(root: Path, setup: str, models: Mapping[str, ModelRevision]) -> str:
+    """Return 16 hexadecimal digits of SHA-256 over the setup, its index specs and `models`.
+
+    The index specs are those that `models` names. A file counts with LF line breaks, so
+    a working tree with CRLF gives the fingerprint of CI.
+
+    Raises:
+        ConfigurationError: The setup file or the file of an index spec cannot be read.
+    """
+    content = {
+        "setup": _read_text(root / SETUPS / f"{setup}.toml"),
+        "index_specs": {
+            name: _read_text(root / INDEX_SPECS / f"{name}.toml") for name in sorted(models)
+        },
+        "models": {name: model.model_dump() for name, model in models.items()},
+    }
+    text = json.dumps(content, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def write_verdict(
+    root: Path,
+    setup: str,
+    comparison: Comparison,
+    files: tuple[Path, Path],
+    models: Mapping[str, ModelRevision],
+) -> Verdict:
+    """Write the verdict of `setup` from `comparison` and return it.
+
+    `files` are the results files of the baseline and of the setup, relative to `root`.
+    A failed comparison is written too, so the check of the verdicts fails until the
+    regression passes.
+
+    Raises:
+        ConfigurationError: The setup file or the file of an index spec cannot be read.
+    """
+    baseline, candidate = files
+    verdict = Verdict(
+        setup=setup,
+        eval_version=comparison.version,
+        baseline=baseline.as_posix(),
+        candidate=candidate.as_posix(),
+        models=dict(models),
+        fingerprint=compute_verdict_fingerprint(root, setup, models),
+        criteria=tuple(
+            CriterionRecord(
+                name=criterion.name,
+                value=criterion.value,
+                passed=criterion.passed,
+                queries=criterion.queries,
+            )
+            for criterion in comparison.criteria
+        ),
+        passed=comparison.passed,
+    )
+    path = build_verdict_path(root, setup)
+    temporary = path.with_name(path.name + ".tmp")
+    # LF on every system, so the committed file has the same bytes everywhere.
+    with temporary.open("w", encoding="utf-8", newline="\n") as file:
+        file.write(verdict.model_dump_json(indent=2) + "\n")
+        file.flush()
+        os.fsync(file.fileno())
+    temporary.replace(path)
+    return verdict
+
+
+def list_verdict_files(root: Path) -> tuple[Path, ...]:
+    """Return the verdict files in `config/setups/`, sorted by name."""
+    return tuple(sorted((root / SETUPS).glob("*.verdict.json")))
+
+
+def check_verdicts(root: Path) -> tuple[str, ...]:
+    """Return one problem for each verdict that cannot be read, failed or no longer matches.
+
+    A verdict no longer matches when its setup file or the file of an index spec changed,
+    or when it names another setup than its file, as a copy of the verdict of another setup
+    would. The models count as the verdict recorded them, because only the manifests of the
+    builds in the database know them. Each problem names the verdict file and the command
+    that runs the regression again. Setups without a verdict file are not checked.
+    """
+    problems: list[str] = []
+    for path in list_verdict_files(root):
+        name = (SETUPS / path.name).as_posix()
+        setup = path.name.removesuffix(".verdict.json")
+        try:
+            verdict = Verdict.model_validate_json(path.read_bytes())
+        except OSError as err:
+            problems.append(f"{name}: cannot read ({err.strerror})")
+            continue
+        except ValidationError:
+            # The message of pydantic quotes the content of the file.
+            problems.append(
+                f"{name}: not a verdict file, run explorer-eval setups regression --setup {setup}"
+            )
+            continue
+        command = (
+            f"explorer-eval setups regression --setup {setup}"
+            f" --eval-version {verdict.eval_version} --baseline {verdict.baseline}"
+        )
+        if verdict.setup != setup:
+            problems.append(f"{name}: the verdict of {verdict.setup}, run {command}")
+            continue
+        try:
+            fingerprint = compute_verdict_fingerprint(root, setup, verdict.models)
+        except ConfigurationError as err:
+            problems.append(f"{name}: {err}, run {command}")
+            continue
+        if fingerprint != verdict.fingerprint:
+            problems.append(f"{name}: the setup or an index spec changed, run {command}")
+        elif not verdict.passed:
+            problems.append(f"{name}: the regression failed, see its criteria, run {command}")
+    return tuple(problems)
+
+
+def _read_text(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8").replace("\r\n", "\n")
+    except OSError as err:
+        raise ConfigurationError(f"{path}: cannot read ({err.strerror})") from err
+    except UnicodeDecodeError as err:
+        raise ConfigurationError(f"{path}: cannot read, not in UTF-8") from err
