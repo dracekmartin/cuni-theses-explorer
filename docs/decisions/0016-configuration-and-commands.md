@@ -1,6 +1,6 @@
 # 0016: Configuration and commands
 
-Date: 2026-11-16. Status: accepted.
+Date: 2026-11-16, the terminal client added on 2026-12-01. Status: accepted.
 
 ## Context
 
@@ -74,6 +74,13 @@ Commands:
   section 4.2). The next run of the same command closes a run that has a start and no end
   as interrupted. Two runs of the same command never overlap: a run that finds another
   one active exits with 75.
+- `explorer-search`, the terminal client of the API, is the exception to these rules. Like
+  the web UI, it reads no deployment configuration. It reads no configuration file at all
+  and takes the address of the API only from its option `--api`, because a variable
+  `EXPLORER_*` would make the programs of the system stop with 78. It is one command,
+  without subcommands and without a main callback. It exits with 2 for a wrong address or
+  a query that the API refuses, with 75 when the API does not answer or answers 502, 503
+  or 504, and with 1 when the API answers with another status or a body it cannot read.
 
 ## Consequences
 

@@ -1,6 +1,8 @@
 # 0014: Errors and retries
 
-Date: 2026-11-16. Status: accepted.
+Date: 2026-11-16. Status: accepted. The terminal client `explorer-search` imports no
+package of the workspace (decision 0011), so its errors are exceptions of its own, not
+subclasses of `ExplorerError`, and it ends each with an exit code of decision 0016.
 
 ## Context
 

@@ -29,6 +29,8 @@ and ideation documents live in the sibling repo `dracekmartin/diplomkaManagement
   edited, a change makes a new file
 - `libs/`, `apps/`: the application code, a uv workspace, with its rules in
   `.claude/rules/application.md`
+- `apps/explorer-search`: the terminal client of the API. It depends on no package of the
+  workspace, so `uv tool install` installs it alone
 - `web/`: the web UI in TypeScript and React, an npm project outside the uv workspace.
   Its rules are in `.claude/rules/application.md` too. The types of its API client are
   generated from `apps/explorer-api/openapi.json` and stay out of git

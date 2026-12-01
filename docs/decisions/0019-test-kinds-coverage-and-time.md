@@ -3,7 +3,8 @@
 Date: 2026-11-16. Status: accepted. Since decision 0020 the main job of CI runs the tests
 that need PostgreSQL, the tests with a real SIGTERM included, and measures their coverage.
 Since decision 0027 only a command that works in units of work has interruption tests, and
-the test with a real SIGTERM comes with the first such command of a program.
+the test with a real SIGTERM comes with the first such command of a program. The terminal
+client `explorer-search` has no such command, so it has neither.
 
 ## Context
 

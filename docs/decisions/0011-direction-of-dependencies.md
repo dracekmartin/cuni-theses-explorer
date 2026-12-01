@@ -52,6 +52,10 @@ cannot slip past the checks.
   the domain types.
 - deptry finds the import name of a package of the workspace by the naming rule of
   decision 0010.
+- The terminal client `explorer-search` declares only httpx2 and typer, so deptry rejects
+  its import of any package of the workspace and `uv tool install` installs it alone.
+  A contract of import-linter for it would repeat its `pyproject.toml`, as the first
+  alternative below does.
 - deptry joins CI once the packages of the skeleton contain code. Until then it reports
   them as not using `explorer` (DEP002). deptry and import-linter are not yet in
   `.pre-commit-config.yaml`, so at commit time neither of them runs.

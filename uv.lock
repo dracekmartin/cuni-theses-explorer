@@ -21,6 +21,7 @@ members = [
     "explorer-batch",
     "explorer-eval",
     "explorer-models-local",
+    "explorer-search",
 ]
 default-groups = ["dev", "experiments"]
 
@@ -406,6 +407,21 @@ requires-dist = [
     { name = "torch", marker = "extra == 'cu126'", specifier = "==2.14.1", index = "https://download.pytorch.org/whl/cu126", conflict = { package = "explorer-models-local", extra = "cu126" } },
 ]
 provides-extras = ["cpu", "cu126"]
+
+[[package]]
+name = "explorer-search"
+version = "0.1.0"
+source = { editable = "apps/explorer-search" }
+dependencies = [
+    { name = "httpx2" },
+    { name = "typer" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "httpx2", specifier = ">=2.16.0" },
+    { name = "typer", specifier = ">=0.29" },
+]
 
 [[package]]
 name = "fastapi"

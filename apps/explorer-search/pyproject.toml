@@ -1,0 +1,17 @@
+[project]
+name = "explorer-search"
+version = "0.1.0"
+description = "A terminal client that searches theses through the HTTP API of the explorer."
+requires-python = "==3.13.*"
+# No package of the workspace, so `uv tool install` installs the client alone.
+dependencies = [
+    "httpx2>=2.16.0",
+    "typer>=0.29",
+]
+
+[project.scripts]
+explorer-search = "explorer_search.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.13.6,<0.14"]
+build-backend = "uv_build"

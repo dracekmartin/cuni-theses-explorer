@@ -143,12 +143,16 @@ the repository and how the workspace is set up is decided in the engineering rec
 | `explorer_api` | the API program | `explorer`, and `explorer_models_local` only as an optional extra |
 | `explorer_batch` | the batch tools, with the map builder (umap-learn, hdbscan, faiss) in the subpackage `explorer_batch.map_builder` | `explorer`, and `explorer_models_local` only as an optional extra |
 | `explorer_eval` | the evaluation tool | `explorer`, and `explorer_models_local` only as an optional extra |
+| `explorer_search` | the terminal client `explorer-search`, which prints the theses that `GET /v1/search` finds | no package of the workspace, only httpx2 and typer |
 
 The core never imports torch. Programs reach the in-process adapters only through the
 registry. `explorer_models_local` announces them by a Python entry point, a standard way
 for an installed package to announce its classes, so no package imports it and a program
 installed without it still starts. The web UI is a separate TypeScript application, outside the workspace, with
-an API client generated from the OpenAPI specification.
+an API client generated from the OpenAPI specification. The terminal client calls the same
+API as the web UI. Like the web UI, it reads no deployment configuration and takes the
+address of the API from its option `--api`. `uv tool install` installs it alone, and
+a test checks the fields that it reads against the specification.
 
 The web UI lives in `web/`. openapi-typescript writes the types of the specification into
 `src/api/schema.d.ts`, and `src/api/client.ts` creates the client with openapi-fetch,
