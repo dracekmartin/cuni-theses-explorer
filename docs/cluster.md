@@ -135,5 +135,40 @@ uv run explorer-batch --config config/deployment/dev.toml embed export config/in
 `in/` holds shards of 5,000 chunks (`--shard-size` changes it), each followed by the
 reference texts, and `manifest.json` with the chunking, the snapshot of the catalog, the
 encoder and the SHA-256 of every shard. The export checks the encoder of the spec in the
-registry first, so that a mistake there does not show only on the cluster. A stopped export leaves no `in/` and
-exits with 75, and a run folder that has an `in/` already is refused.
+registry first, so that a mistake there does not show only on the cluster. A stopped
+export leaves no `in/` and exits with 75, and a run folder that has an `in/` already is
+refused.
+
+The run folder then goes to `/work/<login>/explorer/runs/<run>/`, and a job embeds its
+shards there:
+
+```sh
+ssh <login>@hpc.cuni.cz 'mkdir -p /work/<login>/explorer/runs/<run>'
+scp -r data/explorer/cluster/<run>/in <login>@hpc.cuni.cz:/work/<login>/explorer/runs/<run>/
+ssh <login>@hpc.cuni.cz 'cd /work/<login>/explorer/repo && sbatch -A ksiprj apps/explorer-batch/slurm/embed.sbatch /work/<login>/explorer/runs/<run>'
+```
+
+`embed.sbatch` runs `explorer-batch embed run` on the first free L40S of `gpu-ffa` for at
+most 12 hours. A second argument such as `0-99` embeds only those shards, and
+`-p gpu-ffa-long -t 3-00:00:00` before the script gives a job more time. The command needs
+no database and no deployment configuration: it takes the encoder from the manifest of
+the export and checks the reference outputs of the model on the GPU first.
+
+- The command writes the vectors of each shard into `out/` and skips the shards that have
+  them, so a job that returns to the queue continues with the next shard.
+- SLURM warns the script with USR1 2 minutes before the time limit. The script asks the
+  command to stop with SIGTERM, the command finishes its shard and exits with 75, and the
+  script returns the job to the queue, at most three times. After another code a person
+  decides. `scancel` sends SIGTERM instead, and the job ends without a return.
+- A run claims its range of shards with `out/claim-<first>-<last>.json`, and a run whose
+  shards another job claims exits with 75. A job killed without the time for its shard
+  leaves its claim behind, and the message of the next run names the file to delete.
+
+When the job has ended, the vectors come back to the notebook:
+
+```sh
+scp -r <login>@hpc.cuni.cz:/work/<login>/explorer/runs/<run>/out data/explorer/cluster/<run>/
+```
+
+Once the vectors are imported, `in/` on the cluster is deleted. `out/` stays as the source
+for another import.

@@ -15,6 +15,8 @@ export UV_CACHE_DIR=$root/cache/uv
 # the environment stays.
 export UV_PROJECT_ENVIRONMENT=$root/venv
 export HF_HOME=$root/cache/hf
-export PATH=$root/bin:$PATH
+# The programs of the environment come first, so that a job script starts explorer-batch
+# itself and a signal reaches it without uv in between.
+export PATH=$root/bin:$UV_PROJECT_ENVIRONMENT/bin:$PATH
 
 unset root
