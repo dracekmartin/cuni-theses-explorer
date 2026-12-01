@@ -1,29 +1,42 @@
-import { expect, test } from "@playwright/test";
-import type { components } from "../src/api/schema";
+import { expect, test, type Page } from "@playwright/test";
+import { buildSearchResponse, buildThesisHit } from "../src/testing/theses";
+import { catalogs } from "../src/texts";
 
-type SearchResponse = components["schemas"]["SearchResponse"];
-
-test("a search lists the theses that the API found", async ({ page }) => {
-  const queries: (string | null)[] = [];
-  const found: SearchResponse = {
-    fingerprint: "fake-fingerprint",
-    theses: [
-      { thesis_id: "fake-thesis-2", version: 1, score: 0.9 },
-      { thesis_id: "fake-thesis-1", version: 3, score: 0.4 },
-    ],
-  };
+/** Answer every search with the theses of `ids` in that order, and return a list of URLs. */
+async function fakeSearch(page: Page, ids: string[]): Promise<URL[]> {
+  const searches: URL[] = [];
+  const found = buildSearchResponse(ids.map((id) => buildThesisHit(id)));
   await page.route(
     (url) => url.pathname === "/v1/search",
     (route) => {
-      queries.push(new URL(route.request().url()).searchParams.get("q"));
+      searches.push(new URL(route.request().url()));
       return route.fulfill({ json: found });
     },
   );
+  return searches;
+}
+
+test("a search lists the theses that the API found", async ({ page }) => {
+  const searches = await fakeSearch(page, ["fake-thesis-2", "fake-thesis-1"]);
 
   await page.goto("/");
   await page.getByRole("searchbox").fill("fake query");
   await page.getByRole("searchbox").press("Enter");
 
   await expect(page.getByRole("listitem")).toHaveText(["fake-thesis-2", "fake-thesis-1"]);
-  expect(queries).toEqual(["fake query"]);
+  expect(searches.map((url) => url.searchParams.get("q"))).toEqual(["fake query"]);
+});
+
+test("after the switch of language, the page and the search are in English", async ({ page }) => {
+  const searches = await fakeSearch(page, ["fake-thesis-1"]);
+
+  await page.goto("/");
+  await page.getByRole("button", { name: catalogs.cs.switchLanguage }).click();
+  await page.getByRole("searchbox", { name: catalogs.en.query }).fill("fake query");
+  await page.getByRole("button", { name: catalogs.en.search }).click();
+
+  await expect(page.getByRole("listitem")).toHaveText(["fake-thesis-1"]);
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await expect(page).toHaveTitle(catalogs.en.pageTitle);
+  expect(searches.map((url) => url.searchParams.get("lang"))).toEqual(["en"]);
 });

@@ -154,7 +154,11 @@ The web UI lives in `web/`. openapi-typescript writes the types of the specifica
 `src/api/schema.d.ts`, and `src/api/client.ts` creates the client with openapi-fetch,
 a thin layer over `fetch`. With those types, the type check finds a wrong path,
 a wrong parameter or a wrong use of a response body. `findTheses` calls `GET /v1/search`
-and returns the theses best first.
+and returns the theses best first. The texts of the UI live in `src/texts/`, one catalog
+per language (`cs.ts`, `en.ts`) with the keys of the Czech one. The language of the UI
+goes to the API as `lang` and sets the language of the page. `src/testing/` builds
+made-up theses of a result for the tests: Vitest runs the components in jsdom with
+Testing Library, and Playwright answers the requests to the API itself.
 
 ## 4. Components
 

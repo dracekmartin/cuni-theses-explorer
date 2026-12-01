@@ -1,4 +1,5 @@
 import createClient, { type Client, type ClientOptions } from "openapi-fetch";
+import type { Language } from "../texts";
 import type { components, paths } from "./schema";
 
 export type ApiClient = Client<paths>;
@@ -14,8 +15,14 @@ export function createApiClient(options?: ClientOptions): ApiClient {
  *
  * Throws an Error with the status when the API answers with an error.
  */
-export async function findTheses(client: ApiClient, query: string): Promise<ThesisHit[]> {
-  const { data, response } = await client.GET("/v1/search", { params: { query: { q: query } } });
+export async function findTheses(
+  client: ApiClient,
+  query: string,
+  language: Language,
+): Promise<ThesisHit[]> {
+  const { data, response } = await client.GET("/v1/search", {
+    params: { query: { q: query, lang: language } },
+  });
   if (data === undefined) {
     throw new Error(`GET /v1/search answered ${String(response.status)}`);
   }
