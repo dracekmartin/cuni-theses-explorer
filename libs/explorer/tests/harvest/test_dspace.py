@@ -5,7 +5,7 @@ import httpx2
 import pytest
 
 from explorer.domain import ConfigurationError, ThesisId, Unavailable
-from explorer.harvest.dspace import DspaceClient, DspaceConfig
+from explorer.harvest.dspace import DspaceClient, DspaceConfig, thesis_page_url
 from explorer.testing.fake_dspace import (
     OLD_THESIS_COLLECTION,
     START,
@@ -258,6 +258,94 @@ def test_page_that_refuses_or_fails_tells_what_it_can(
     fake.answer_page("fake-0001", status)
     with DspaceClient(fake.config(), fake.transport()) as client:
         assert client.page_exists(ThesisId("fake-0001")) is expected
+
+
+_HTML = {"Content-Type": "text/html"}
+
+
+@pytest.mark.parametrize(
+    ("status", "expected"), [(200, True), (404, False), (410, False), (401, False), (403, False)]
+)
+def test_answer_of_the_page_tells_whether_it_exists(status: int, *, expected: bool) -> None:
+    recorder = _Recorder(httpx2.Response(status, content=b"<html/>", headers=_HTML))
+    assert _client(recorder).page_exists(ThesisId("fake-0001")) is expected
+    assert str(recorder.requests[0].url) == "https://dspace.fake.test/handle/fake-0001"
+
+
+def test_page_that_redirects_to_another_thesis_page_exists() -> None:
+    recorder = _Recorder(
+        httpx2.Response(301, headers={"Location": "/handle/fake-0002"}),
+        httpx2.Response(200, content=b"<html/>", headers=_HTML),
+    )
+    assert _client(recorder).page_exists(ThesisId("fake-0001")) is True
+    assert recorder.requests[-1].url.path == "/handle/fake-0002"
+
+
+@pytest.mark.parametrize(
+    "login",
+    [
+        "/login",
+        "/password-login",
+        "/login;jsessionid=FAKE1",
+        "/Login/",
+        "/login/sso",
+        "/login.html",
+    ],
+)
+def test_page_that_redirects_to_the_login_does_not_exist_publicly(login: str) -> None:
+    recorder = _Recorder(
+        httpx2.Response(302, headers={"Location": login}),
+        httpx2.Response(200, content=b"<html>login</html>", headers=_HTML),
+    )
+    assert _client(recorder).page_exists(ThesisId("fake-0001")) is False
+
+
+@pytest.mark.parametrize(("status", "expected"), [(404, False), (500, None)])
+def test_page_whose_redirect_ends_in_an_error_tells_what_it_can(
+    status: int, *, expected: bool | None
+) -> None:
+    recorder = _Recorder(
+        httpx2.Response(301, headers={"Location": "/handle/fake-0002"}), httpx2.Response(status)
+    )
+    assert _client(recorder).page_exists(ThesisId("fake-0001")) is expected
+
+
+def test_each_redirect_of_a_page_is_asked_again_after_a_passing_failure() -> None:
+    recorder = _Recorder(
+        httpx2.Response(301, headers={"Location": "/handle/fake-0002"}),
+        httpx2.Response(503),
+        httpx2.Response(200, content=b"<html/>", headers=_HTML),
+    )
+    assert _client(recorder).page_exists(ThesisId("fake-0001")) is True
+    assert [r.url.path for r in recorder.requests] == [
+        "/handle/fake-0001",
+        "/handle/fake-0002",
+        "/handle/fake-0002",
+    ]
+
+
+def test_redirect_without_a_target_cannot_tell_and_asks_once() -> None:
+    recorder = _Recorder(httpx2.Response(302))
+    assert _client(recorder).page_exists(ThesisId("fake-0001")) is None
+    assert len(recorder.requests) == 1
+
+
+def test_loop_of_redirects_of_a_page_cannot_tell() -> None:
+    recorder = _Recorder(httpx2.Response(302, headers={"Location": "/handle/fake-0001"}))
+    assert _client(recorder).page_exists(ThesisId("fake-0001")) is None
+    assert len(recorder.requests) == 6
+
+
+def test_page_that_redirects_to_another_host_cannot_tell() -> None:
+    recorder = _Recorder(httpx2.Response(302, headers={"Location": "https://sso.fake.test/x"}))
+    assert _client(recorder).page_exists(ThesisId("fake-0001")) is None
+    assert len(recorder.requests) == 1
+
+
+def test_page_url_joins_the_address_of_dspace_and_the_handle() -> None:
+    config = DspaceConfig(url="https://dspace.fake.test")
+    page = thesis_page_url(config, ThesisId("20.500.11956/184050"))
+    assert page == "https://dspace.fake.test/handle/20.500.11956/184050"
 
 
 _FILE = "https://dspace.fake.test/bitstream/fake-0001/2/fake-0001.pdf.txt"

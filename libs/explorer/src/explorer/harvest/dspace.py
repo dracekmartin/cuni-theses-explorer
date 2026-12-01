@@ -14,6 +14,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
+from pathlib import PurePosixPath
 from types import TracebackType
 from typing import Self
 from urllib.parse import urljoin, urlsplit
@@ -28,8 +29,14 @@ from explorer.harvest.xoai import BrokenResponse, OaiResponse, parse_response
 _logger = logging.getLogger(__name__)
 _USER_AGENT = "cuni-theses-explorer (+https://github.com/dracekmartin/cuni-theses-explorer)"
 _PASSING_STATUS = (429, 502, 503, 504)
-# DSpace redirects a file once, and a locked file a second time, to its login page.
+# DSpace redirects a file once, and a locked file a second time, to its login page. Pages of
+# theses take the same limit, because nobody has seen how DSpace redirects them.
 _MAX_REDIRECTS = 5
+
+
+@dataclass(frozen=True, slots=True)
+class _Redirect:
+    location: str
 
 
 class DspaceConfig(ConfigModel):
@@ -188,37 +195,43 @@ class DspaceClient:
     def page_exists(self, thesis_id: ThesisId) -> bool | None:
         """Return whether DSpace answers the public page of a thesis, or None when it cannot tell.
 
-        The page is `<url>/handle/<thesis id>`, with `url` from `DspaceConfig` and the
-        handle, the id of a thesis in DSpace, such as `20.500.11956/184050`. An answer below
-        400, a redirect included, gives True. A removed thesis answers 404 or 410 and a thesis
-        that is not public 401 or 403, which gives False. Another HTTP error of one page gives
-        None and leaves the thesis as it is, so that one page does not stop every run. The
-        failures that the client repeats end as `Unavailable` once the attempts run out.
+        The client follows redirects as `download` does and decides by the last answer. A last
+        answer 2xx that is not the login page gives True. A removed thesis answers 404 or 410,
+        and a thesis that is not public answers 401 or 403 or ends on the login page, which
+        gives False.
+        A redirect to another host, more than five redirects and another HTTP error give None
+        and leave the thesis as it is, so that one page does not stop every run. The failures
+        that the client repeats end as `Unavailable` once the attempts run out.
         """
-        return self._get_with_retries(
-            f"{self._config.url}/handle/{thesis_id}", None, _read_page_answer
-        )
+        return self._follow_redirects(thesis_page_url(self._config, thesis_id), _read_page_answer)
 
     def download(self, url: str) -> bytes | None:
         """Return the content of a file of a record, or None when DSpace does not hand it out.
 
         The DSpace of Charles University redirects the address of a file from OAI-PMH to
         another address, and a locked file on to the HTML page where users of the university
-        log in. The client follows a redirect only within the host of `url`, each step as
-        a request of its own within `requests_per_second`. A redirect to another host, more
-        than five redirects, the login page and another HTTP error of one file give None,
-        so that one file does not stop every run.
+        log in. The client follows a redirect only within the host of `url` in
+        `DspaceConfig`, each step as a request of its own within `requests_per_second`.
+        A redirect to another host or without a target, more than five redirects, the login
+        page and another HTTP error of one file give None, so that one file does not stop
+        every run.
         """
+        return self._follow_redirects(url, _read_file_answer)
+
+    def _follow_redirects[T](
+        self, url: str, read: Callable[[httpx2.Response], T | _Redirect]
+    ) -> T | None:
         host = urlsplit(self._config.url).hostname
+        start = url
         for _ in range(_MAX_REDIRECTS + 1):
-            answer = self._get_with_retries(url, None, _read_file_answer)
+            answer = self._get_with_retries(url, None, read)
             if not isinstance(answer, _Redirect):
                 return answer
             if urlsplit(answer.location).hostname != host:
-                _logger.info("DSpace sends %s on to another host", url)
+                _logger.info("DSpace sends %s on to another host", start)
                 return None
             url = answer.location
-        _logger.warning("DSpace sends a file on more than %d times, at %s", _MAX_REDIRECTS, url)
+        _logger.warning("DSpace sends %s on more than %d times", start, _MAX_REDIRECTS)
         return None
 
     def _ask_oai(self, params: Mapping[str, str]) -> OaiResponse:
@@ -283,32 +296,54 @@ def _read_oai_response(response: httpx2.Response) -> OaiResponse:
     return parse_response(response.content)
 
 
-def _read_page_answer(response: httpx2.Response) -> bool | None:
+def thesis_page_url(config: DspaceConfig, thesis_id: ThesisId) -> str:
+    """Return the address of the public page of a thesis in DSpace.
+
+    For example `https://dspace.cuni.cz/handle/20.500.11956/184050`, from `url` of
+    `DspaceConfig` and the handle of the thesis.
+    """
+    return f"{config.url}/handle/{thesis_id}"
+
+
+def _read_page_answer(response: httpx2.Response) -> bool | _Redirect | None:
     status = response.status_code
+    if 300 <= status < 400:
+        return _find_redirect(response)
     if status in (401, 403, 404, 410):
         return False
-    if status < 400:
-        return True
+    if status < 300:
+        return not _is_login_page(response.request.url)
     _logger.warning("DSpace answered HTTP %d for %s", status, response.request.url)
     return None
 
 
-@dataclass(frozen=True, slots=True)
-class _Redirect:
-    location: str
+def _is_login_page(url: httpx2.URL) -> bool:
+    # A locked file of DSpace UK ends on its login page, at `/login` in the fake DSpace. The
+    # address of the login of a thesis page has not been seen, so any part of the path that
+    # ends in `login` counts, without the case, an extension or `;jsessionid` after it.
+    parts = url.path.lower().split("/")
+    return any(PurePosixPath(part.split(";")[0]).stem.endswith("login") for part in parts)
+
+
+def _find_redirect(response: httpx2.Response) -> _Redirect | None:
+    location = response.headers.get("Location", "")
+    if not location:
+        _logger.warning("DSpace redirects %s without a target", response.request.url)
+        return None
+    try:
+        target = urljoin(str(response.request.url), location)
+    except ValueError:
+        target = ""
+    if target.startswith(("http://", "https://")):
+        return _Redirect(target)
+    _logger.warning("DSpace sends %s on to an address that is not HTTP", response.request.url)
+    return None
 
 
 def _read_file_answer(response: httpx2.Response) -> bytes | _Redirect | None:
     status = response.status_code
     if 300 <= status < 400:
-        try:
-            target = urljoin(str(response.request.url), response.headers.get("Location", ""))
-        except ValueError:
-            target = ""
-        if target.startswith(("http://", "https://")):
-            return _Redirect(target)
-        _logger.warning("DSpace sends %s on to an address that is not HTTP", response.request.url)
-        return None
+        return _find_redirect(response)
     if status == 200:
         # The login page that a locked file leads to, never a text file of a thesis.
         kind = response.headers.get("Content-Type", "").lower()

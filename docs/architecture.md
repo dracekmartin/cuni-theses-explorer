@@ -611,10 +611,11 @@ The access status of a thesis is one of three:
 - Text locked: any other availability or `drm`. The metadata stays public. A value of
   availability that the catalog does not know locks the text too.
 - Withdrawn: OAI sent a deleted record, a full harvest no longer lists the thesis, or its
-  page answers 404, 410, 401 or 403. A collection from which a full harvest lists no thesis
-  at all withdraws nothing, because a broken set or a renamed collection is more likely
-  than a collection whose theses all left. Another error of one page leaves the thesis as
-  it is.
+  page answers 404, 410, 401 or 403 or leads to the login page. A collection from which
+  a full harvest lists no thesis at all withdraws nothing, because a broken set or
+  a renamed collection is more likely than a collection whose theses all left. Another
+  error of one page, a redirect to another host and more than five redirects leave the
+  thesis as it is.
 
 `explorer.catalog.access` gives the visibility guard the current version and the access
 status of each thesis.
