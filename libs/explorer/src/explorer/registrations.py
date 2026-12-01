@@ -7,6 +7,7 @@ from explorer.registry import Registry
 from explorer.search import aggregate, dense
 from explorer.search.steps import STEP
 from explorer.testing import fake_encoder
+from explorer.texts import languages
 
 
 def builtin_registry() -> Registry:
@@ -17,4 +18,5 @@ def builtin_registry() -> Registry:
     registry.add(STEP, "source.dense.v1", dense.FACTORY)
     registry.add(STEP, "aggregate.best.v1", aggregate.FACTORY)
     registry.add(INDEX_BUILDER, "index.dense.v1", dense_index.FACTORY)
+    registry.add(languages.LANGUAGE, "language.simplemma.v1", languages.FACTORY)
     return registry

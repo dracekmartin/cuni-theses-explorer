@@ -16,6 +16,7 @@ from explorer.search.query import Query
 from explorer.search.steps import STEP, Step
 from explorer.testing import fake_encoder
 from explorer.testing.fake_index import FAKE_ENCODER, SAMPLE_CHUNKS, FakeDenseIndex, sample_index
+from explorer.texts.languages import SimplemmaDetector
 
 _REGISTRY = builtin_registry()
 _MARKS = {Need.DB: pytest.mark.db, Need.MODEL: pytest.mark.model}
@@ -46,7 +47,7 @@ def _indexes(step: Step, index: FakeDenseIndex = _INDEX) -> dict[str, DenseIndex
 
 def _query(text: str, encoders: Sequence[EncoderSpec] = (FAKE_ENCODER,)) -> Query:
     built = {e.key: fake_encoder.FACTORY.create(e.params, "test") for e in encoders}
-    return QueryAnalyzer(built).analyze(text, None)
+    return QueryAnalyzer(built, SimplemmaDetector()).analyze(text, None)
 
 
 def _input_units(step: Step) -> list[RankedUnit]:

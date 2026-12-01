@@ -8,14 +8,21 @@ from explorer.search.pipeline import PipelineSearcher, SetupFile
 from explorer.search.searcher import PLATFORM_STAGES
 from explorer.testing import fake_encoder
 from explorer.testing.fake_index import FAKE_ENCODER, FakeCurrentBuilds, sample_index
+from explorer.texts.languages import SimplemmaDetector
 
 _REGISTRY = builtin_registry()
 _SOURCE = {"type": "source.dense.v1", "index": "chunks.fake"}
 _BEST = {"type": "aggregate.best.v1", "input": "chunks"}
+_LANGUAGE = {"type": "language.simplemma.v1"}
+
+
+def _setup(steps: object, output: str = "theses") -> SetupFile:
+    content = {"name": "test", "output": output, "steps": steps, "query_language": _LANGUAGE}
+    return validate(SetupFile, content, "test")
 
 
 def _searcher(steps: dict[str, object], output: str = "theses") -> PipelineSearcher:
-    setup = validate(SetupFile, {"name": "test", "output": output, "steps": steps}, "test")
+    setup = _setup(steps, output)
     builds = FakeCurrentBuilds({"chunks.fake": sample_index()})
     return PipelineSearcher(setup, _REGISTRY, builds)
 
@@ -39,7 +46,8 @@ def test_settings_fill_in_the_defaults() -> None:
 def test_trace_has_every_step_after_the_steps_it_reads() -> None:
     searcher = _searcher({"theses": _BEST, "chunks": _SOURCE})
     encoder = fake_encoder.FACTORY.create(FAKE_ENCODER.params, "test")
-    query = QueryAnalyzer({FAKE_ENCODER.key: encoder}).analyze("sluneční energie", None)
+    analyzer = QueryAnalyzer({FAKE_ENCODER.key: encoder}, SimplemmaDetector())
+    query = analyzer.analyze("sluneční energie", None)
     result = searcher.search(query, 3)
     assert [entry.stage for entry in result.trace] == ["chunks", "theses"]
     assert len(result.theses.candidates) == 3
@@ -61,7 +69,13 @@ def test_unknown_key_of_a_step_is_refused() -> None:
 def test_steps_as_an_array_are_refused() -> None:
     steps = [{**_SOURCE, "name": "chunks"}, {**_SOURCE, "name": "chunks", "depth": 1}, _BEST]
     with pytest.raises(ConfigurationError, match=r"tables \[steps\.<name>\]"):
-        validate(SetupFile, {"name": "test", "output": "theses", "steps": steps}, "test")
+        _setup(steps)
+
+
+def test_setup_without_a_language_detector_is_refused() -> None:
+    content = {"name": "test", "output": "theses", "steps": {"chunks": _SOURCE, "theses": _BEST}}
+    with pytest.raises(ConfigurationError, match="query_language"):
+        validate(SetupFile, content, "test")
 
 
 def test_name_inside_a_step_is_refused() -> None:
@@ -117,6 +131,6 @@ def test_index_without_a_build_is_refused() -> None:
 def test_limit_below_one_is_a_bug() -> None:
     searcher = _searcher({"chunks": _SOURCE, "theses": _BEST})
     encoder = fake_encoder.FACTORY.create(FAKE_ENCODER.params, "test")
-    query = QueryAnalyzer({FAKE_ENCODER.key: encoder}).analyze("energie", None)
+    query = QueryAnalyzer({FAKE_ENCODER.key: encoder}, SimplemmaDetector()).analyze("energie", None)
     with pytest.raises(ValueError, match="limit"):
         searcher.search(query, 0)

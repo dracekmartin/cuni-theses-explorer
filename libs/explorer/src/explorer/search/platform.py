@@ -28,7 +28,7 @@ class PlatformWrapper:
         max_characters: int = MAX_QUERY_CHARACTERS,
     ) -> None:
         self._setup = setup
-        self._analyzer = QueryAnalyzer(setup.encoders)
+        self._analyzer = QueryAnalyzer(setup.encoders, setup.language_detector)
         self._access = access
         self._max_characters = max_characters
 

@@ -1,8 +1,9 @@
-"""`load_setup`, which turns a setup file into a searcher with its encoders and fingerprint.
+"""`load_setup`, which builds the searcher, encoders, detector and fingerprint of a setup.
 
-The fingerprint records what a result came from: the settings of the searcher with their
-defaults, and the id and snapshot of each index build that it searches. A new build of an
-index spec therefore gives a new fingerprint, and a renamed setup keeps the old one.
+The fingerprint records what a result came from: the settings of the searcher and of the
+language detector of the queries with their defaults, and the id and snapshot of each index
+build that the searcher reads. A new build of an index spec therefore gives a new
+fingerprint, and a renamed setup keeps the old one.
 """
 
 import hashlib
@@ -18,23 +19,25 @@ from explorer.registry import Registry
 from explorer.search.builds import CurrentBuilds, IndexBuild
 from explorer.search.pipeline import PipelineSearcher, SetupFile
 from explorer.search.searcher import Searcher
+from explorer.texts.languages import LANGUAGE, LanguageDetector
 
 
 @dataclass(frozen=True, slots=True)
 class LoadedSetup:
-    """A searcher built from a setup file, with the encoders that embed its queries."""
+    """A searcher built from a setup file, with what the analysis of its queries needs."""
 
     name: str
     searcher: Searcher
     # The encoders that embed queries for the searcher, by `EncoderSpec.key`.
     encoders: Mapping[str, EmbeddingProvider]
+    language_detector: LanguageDetector
     fingerprint: str
 
 
 def load_setup(
     path: Path, registry: Registry, builds: CurrentBuilds, encoders: EncoderCache
 ) -> LoadedSetup:
-    """Return the setup in the file `path` with its searcher, encoders and fingerprint.
+    """Return the setup in the file `path` with its searcher, encoders, detector and fingerprint.
 
     The searcher keeps the builds that were current when it loaded. A newer build reaches
     it only when the setup loads again, under a new fingerprint. `encoders` creates each
@@ -43,20 +46,31 @@ def load_setup(
 
     Raises:
         ConfigurationError: The file cannot be read or does not fit `SetupFile`, its `name`
-            differs from the name of the file, the searcher refuses it, or the encoder of an
-            index is unknown or has wrong parameters.
+            differs from the name of the file, the searcher refuses it, the encoder of an
+            index is unknown or has wrong parameters, or the language detector is unknown or
+            has wrong parameters.
     """
     setup = load_toml(path, SetupFile)
     if setup.name != path.stem:
         raise ConfigurationError(f"{path}: the name {setup.name!r} differs from the file name")
+    table = setup.query_language
     try:
+        # Before the encoders, so a wrong detector does not wait for a model to load.
+        factory = registry.get(LANGUAGE, table.type).load()
+        checked = factory.check(table.params, "[query_language]")
+        detector = factory.create(table.params, "[query_language]")
         searcher = PipelineSearcher(setup, registry, builds)
         indexes = searcher.indexes.values()
         built = {index.encoder.key: encoders.get(index.encoder) for index in indexes}
     except ConfigurationError as err:
         raise ConfigurationError(f"{path}: {err}") from err
+    settings = {
+        **searcher.settings,
+        "query_language": {"type": table.type, **checked.model_dump(mode="json")},
+    }
     used = {name: index.index_build for name, index in searcher.indexes.items()}
-    return LoadedSetup(setup.name, searcher, built, compute_fingerprint(searcher.settings, used))
+    fingerprint = compute_fingerprint(settings, used)
+    return LoadedSetup(setup.name, searcher, built, detector, fingerprint)
 
 
 def compute_fingerprint(settings: Mapping[str, object], builds: Mapping[str, IndexBuild]) -> str:

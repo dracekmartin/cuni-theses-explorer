@@ -422,27 +422,29 @@ The package `explorer.search` holds the search core. Its modules on the critical
 - `aggregate`: `aggregate.best.v1` ranks each thesis by its best chunk.
 - `pipeline`: the setup file and `PipelineSearcher`. A setup file in `config/setups/` has
   a `name` equal to the name of the file, an `output` and the tables `[steps.<name>]`, as
-  in the example above. PipelineSearcher refuses an unknown key, steps written as an array
-  `[[steps]]`, an unknown type of a step, a step that reads a missing step or itself, a step
-  outside the tree of the output, a step that cannot read the unit of its inputs, an
-  output that ranks chunks, and a step named `analysis` or `visibility`, the stages of the
-  platform in the trace.
-- `setups`: the setup loader. It builds the searcher, which looks up the current build of
-  each of its index specs once, when the setup loads. A newer build reaches it when the
-  setup loads again, under a new fingerprint. The loader takes the encoder of each index
-  from the index and builds it through `EncoderCache`, so setups whose indexes name the same
-  encoder with the same parameters load it once. The
-  fingerprint is the first 16 hexadecimal digits of SHA-256 over the settings with their
-  defaults and the build and snapshot of each index spec. The name of the setup stays out,
-  so a renamed setup keeps its fingerprint. The fake index has no manifest, so the loader
+  in the example above. PipelineSearcher refuses an unknown key of a step, steps written as
+  an array `[[steps]]`, an unknown type of a step, a step that reads a missing step or
+  itself, a step outside the tree of the output, a step that cannot read the unit of its
+  inputs, an output that ranks chunks, and a step named `analysis` or `visibility`, the
+  stages of the platform in the trace. A setup file also has the table `[query_language]`
+  with the `type` of the language detector of its queries and its keys.
+- `setups`: the setup loader. It builds the language detector that `[query_language]`
+  names and refuses an unknown detector or an unknown key of it. It builds the searcher,
+  which looks up the current build of each of its index specs once, when the setup loads.
+  A newer build reaches it when the setup loads again, under a new fingerprint. The loader
+  takes the encoder of each index from the index and builds it through `EncoderCache`, so
+  setups whose indexes name the same encoder with the same parameters load it once. The
+  fingerprint is the first 16 hexadecimal digits of SHA-256 over the settings of the
+  searcher and of the detector with their defaults and the build and snapshot of each
+  index spec. The name of the setup stays out, so a renamed setup keeps its fingerprint. The fake index has no manifest, so the loader
   does not compare reference outputs yet (section 7.8). That check comes with reading the
   real index builds.
 - `builds`: temporary interfaces of the index builds that the search reads, implemented
   only by the fake index in `explorer.testing.fake_index`. The search will read the builds
   from PostgreSQL through `explorer.indexes`, next to the dense index builder.
-- `analysis`: the query analyzer. It gives a query Czech, English or no language by the
-  rule of section "Language" above, with the share of words that the language knows as the
-  confidence, and embeds the query once for each encoder of the setup.
+- `analysis`: the query analyzer. The language detector of the setup gives a query Czech,
+  English or no language with its confidence (section "Language" above), and the analyzer
+  embeds the query once for each encoder of the setup.
 - `safety`: the query safety check, so far one rule: a query has 1 to 1,000 characters
   after the spaces around it are removed. The longest query of the evaluation set v1 has
   279.

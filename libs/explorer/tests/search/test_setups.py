@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from pathlib import Path
 from typing import cast
 
@@ -5,9 +6,11 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from explorer.domain import ConfigurationError
+from explorer.config import ConfigModel
+from explorer.domain import ConfigurationError, Language
 from explorer.models.embedding import EncoderCache
 from explorer.registrations import builtin_registry
+from explorer.registry import Factory, Registry
 from explorer.search.analysis import QueryAnalyzer
 from explorer.search.builds import IndexBuild
 from explorer.search.setups import LoadedSetup, compute_fingerprint, load_setup
@@ -19,6 +22,7 @@ from explorer.testing.fake_index import (
     FakeDenseIndex,
     sample_index,
 )
+from explorer.texts.languages import LANGUAGE
 
 _REGISTRY = builtin_registry()
 _SETUP = """
@@ -33,12 +37,24 @@ depth = {depth}
 [steps.theses]
 type = "aggregate.best.v1"
 input = "chunks"
+
+[query_language]
+type = "{detector}"
+{detector_keys}
 """
 
 
-def _write(folder: Path, name: str, depth: int = 200, file_name: str | None = None) -> Path:
+def _write(
+    folder: Path,
+    name: str,
+    depth: int = 200,
+    file_name: str | None = None,
+    detector: str = "language.simplemma.v1",
+    detector_keys: str = "",
+) -> Path:
     path = folder / f"{file_name or name}.toml"
-    path.write_text(_SETUP.format(name=name, depth=depth), encoding="utf-8")
+    content = _SETUP.format(name=name, depth=depth, detector=detector, detector_keys=detector_keys)
+    path.write_text(content, encoding="utf-8")
     return path
 
 
@@ -46,13 +62,46 @@ def _load(
     path: Path,
     builds: FakeCurrentBuilds | None = None,
     encoders: EncoderCache | None = None,
+    registry: Registry = _REGISTRY,
 ) -> LoadedSetup:
     return load_setup(
         path,
-        _REGISTRY,
+        registry,
         builds or FakeCurrentBuilds({"chunks.fake": sample_index()}),
-        encoders or EncoderCache(_REGISTRY, "cpu"),
+        encoders or EncoderCache(registry, "cpu"),
     )
+
+
+class _NoParams(ConfigModel):
+    pass
+
+
+class _AlwaysEnglish:
+    def detect(self, text: str, languages: Sequence[Language]) -> tuple[Language | None, float]:
+        return (Language.EN, 1.0) if text and Language.EN in languages else (None, 0.0)
+
+
+def test_unknown_language_detector_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(ConfigurationError, match=r"test\.toml: unknown language 'language\.x\.v1'"):
+        _load(_write(tmp_path, "test", detector="language.x.v1"))
+
+
+def test_unknown_key_of_the_language_detector_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(ConfigurationError, match=r"test\.toml: .*query_language"):
+        _load(_write(tmp_path, "test", detector_keys="threshold = 0.6"))
+
+
+def test_setups_that_differ_only_in_the_detector_differ_in_fingerprint(tmp_path: Path) -> None:
+    registry = builtin_registry()
+    english = Factory(
+        params_model=_NoParams, build=lambda _params: _AlwaysEnglish(), contract_params=_NoParams()
+    )
+    registry.add(LANGUAGE, "language.fake-english.v1", english)
+    simplemma = _load(_write(tmp_path, "simplemma"), registry=registry)
+    other = _load(_write(tmp_path, "other", detector="language.fake-english.v1"), registry=registry)
+    assert simplemma.fingerprint != other.fingerprint
+    analyzed = QueryAnalyzer(other.encoders, other.language_detector).analyze("energie", None)
+    assert analyzed.language is Language.EN
 
 
 def test_setup_gets_the_encoder_of_its_index(tmp_path: Path) -> None:
@@ -93,7 +142,9 @@ def test_setup_reads_the_build_it_loaded_with_until_it_loads_again(tmp_path: Pat
     loaded = _load(path, builds)
     newer = IndexBuild("fake-build-2", "fake-snapshot-2")
     builds.publish("chunks.fake", FakeDenseIndex([FakeChunk(99, "fake-0099", "energie")], newer))
-    query = QueryAnalyzer(loaded.encoders).analyze("sluneční energie", None)
+    query = QueryAnalyzer(loaded.encoders, loaded.language_detector).analyze(
+        "sluneční energie", None
+    )
     found = loaded.searcher.search(query, 10).theses.candidates
     assert "fake-0099" not in [t.thesis_id for t in found]
     reloaded = _load(path, builds)

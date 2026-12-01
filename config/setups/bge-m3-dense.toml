@@ -11,3 +11,6 @@ depth = 200
 [steps.theses]
 type = "aggregate.best.v1"
 input = "chunks"
+
+[query_language]
+type = "language.simplemma.v1"

@@ -1,7 +1,8 @@
 """`PipelineSearcher`, which runs the steps of one setup file, and `SetupFile`, its content.
 
 A setup file in `config/setups/`, such as `bge-m3-dense.toml`, gives each step a table
-`[steps.<name>]` with its `type` and keys, and names the step of the result in `output`.
+`[steps.<name>]` with its `type` and keys, names the step of the result in `output`, and
+names the language detector of its queries in `[query_language]`.
 A step names the steps whose rankings it reads, so the steps form a graph that ends in
 `output`. A search runs every step once, after the steps it reads.
 """
@@ -22,19 +23,24 @@ from explorer.search.searcher import PLATFORM_STAGES, SearchResult, TraceEntry
 from explorer.search.steps import STEP, Step
 
 
-class StepTable(ConfigModel):
-    """Holds one table `[steps.<name>]` of a setup file: its name, `type` and other keys."""
+class PartTable(ConfigModel):
+    """Holds a table of a setup file that names a part of the registry: `type` and its keys."""
 
-    # The factory of the step type checks the other keys, so they stay as they are here.
+    # The factory of the part checks the other keys, so they stay as they are here.
     model_config = ConfigDict(extra="allow")
 
-    name: str
     type: str
 
     @property
     def params(self) -> dict[str, object]:
-        """Return the keys of the table other than the name and the type."""
+        """Return the keys of the table other than `type` and the name of a step."""
         return dict(self.model_extra or {})
+
+
+class StepTable(PartTable):
+    """Holds one table `[steps.<name>]` of a setup file: its name, `type` and other keys."""
+
+    name: str
 
 
 class SetupFile(ConfigModel):
@@ -49,6 +55,8 @@ class SetupFile(ConfigModel):
     # The step whose ranking of theses is the result.
     output: str
     steps: tuple[StepTable, ...] = Field(min_length=1)
+    # The language detector of the queries, such as `language.simplemma.v1`.
+    query_language: PartTable
 
     @model_validator(mode="before")
     @classmethod

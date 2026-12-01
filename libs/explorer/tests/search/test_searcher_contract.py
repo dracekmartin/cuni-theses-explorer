@@ -26,7 +26,7 @@ def setup(request: pytest.FixtureRequest) -> LoadedSetup:
 
 
 def _search(setup: LoadedSetup, text: str, limit: int = 10) -> list[tuple[str, float]]:
-    query = QueryAnalyzer(setup.encoders).analyze(text, None)
+    query = QueryAnalyzer(setup.encoders, setup.language_detector).analyze(text, None)
     result = setup.searcher.search(query, limit)
     return [(t.thesis_id, t.score) for t in result.theses.candidates]
 
