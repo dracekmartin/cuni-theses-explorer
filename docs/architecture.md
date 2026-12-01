@@ -930,7 +930,10 @@ query times, the median time of each stage of the trace, and the queries that th
 safety check refused. Until the last query, each answered query is a line of a progress
 file, so a stopped run continues with the next query. A run that cannot read the progress
 file, or finds one of another fingerprint or of other queries, starts again, so a run never
-mixes two index builds.
+mixes two index builds. The command `explorer-eval run --setup <setup> --eval-version
+<version>` gets the platform wrapper from a function that its program gives it. SIGTERM and
+Ctrl+C set the stop flag of `explorer.stopping`: the run finishes the query in progress, and
+when queries remain, the command exits with 75 and continues when it runs again.
 
 ### 5.5 An overview
 

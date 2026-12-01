@@ -6,6 +6,7 @@ requires-python = "==3.13.*"
 dependencies = [
     "explorer",
     "pydantic>=2.14.2",
+    "typer>=0.29",
 ]
 
 [project.optional-dependencies]

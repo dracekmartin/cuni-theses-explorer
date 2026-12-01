@@ -359,6 +359,7 @@ source = { editable = "apps/explorer-eval" }
 dependencies = [
     { name = "explorer" },
     { name = "pydantic" },
+    { name = "typer" },
 ]
 
 [package.optional-dependencies]
@@ -372,6 +373,7 @@ requires-dist = [
     { name = "explorer", editable = "libs/explorer" },
     { name = "explorer-models-local", extras = ["cpu"], marker = "extra == 'local-models'", editable = "libs/explorer-models-local" },
     { name = "pydantic", specifier = ">=2.14.2" },
+    { name = "typer", specifier = ">=0.29" },
 ]
 provides-extras = ["local-models"]
 

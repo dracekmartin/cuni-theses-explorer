@@ -213,6 +213,8 @@ layers = [
     "registry | db",
     "config",
     "domain",
+    # The stop flag of the commands imports nothing of the core.
+    "stopping",
 ]
 
 [[tool.importlinter.contracts]]
