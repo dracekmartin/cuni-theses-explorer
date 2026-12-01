@@ -540,6 +540,10 @@ The package `explorer_api` holds the program `explorer-api`.
   listen on ends it with 78, a database that does not answer with 75.
   `explorer-api openapi` writes `apps/explorer-api/openapi.json`, and a test fails when the
   file differs from the code.
+- `tests/e2e_api.py` in the folder of the package is the API for the browser tests of the
+  web UI. It fills a database of its own in test-db with the synthetic corpus, serves the
+  setup `corpus` with the fake encoder, and drops the database when it stops on Ctrl+C or
+  SIGTERM.
 
 #### Interfaces at the points of replacement
 
