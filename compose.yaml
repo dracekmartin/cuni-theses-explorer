@@ -7,6 +7,11 @@ services:
   # batch commands that run on the host with its GPU.
   db:
     image: pgvector/pgvector:0.8.7-pg18-trixie@sha256:ab49524d18df7200b74ac9a475e1db6297fc1eb57da4c214c63d10ecc4b754fa
+    # PostgreSQL as PID 1 adopts every orphan in the container, such as a process that
+    # `docker exec` started in the background, and takes an orphan that ends with any exit
+    # code but 0 or 1 for a crashed backend: it ends every connection and recovers. With
+    # init, docker-init is PID 1 and reaps the orphans.
+    init: true
     environment:
       POSTGRES_USER: explorer
       # The same variable the programs read. Without it the image refuses to start. A required
@@ -18,7 +23,9 @@ services:
     volumes:
       - db-data:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U explorer -d explorer"]
+      # Without a shell, the process that Docker kills after the timeout is pg_isready
+      # itself, so the check leaves no orphan.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "explorer", "-d", "explorer"]
       interval: 1s
       timeout: 3s
       retries: 30
@@ -29,6 +36,8 @@ services:
     # the same tag. Dependabot moves both.
     image: pgvector/pgvector:0.8.7-pg18-trixie@sha256:ab49524d18df7200b74ac9a475e1db6297fc1eb57da4c214c63d10ecc4b754fa
     profiles: ["test"]
+    # As in db, so that an orphan never ends the connections of the tests.
+    init: true
     environment:
       POSTGRES_USER: explorer
       POSTGRES_PASSWORD: explorer
@@ -38,8 +47,9 @@ services:
     tmpfs:
       - /var/lib/postgresql
     healthcheck:
-      # Over TCP: the temporary server of the first start listens only on a socket.
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U explorer -d explorer"]
+      # Over TCP: the temporary server of the first start listens only on a socket. Without
+      # a shell, as in db.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "explorer", "-d", "explorer"]
       interval: 1s
       timeout: 3s
       retries: 30
