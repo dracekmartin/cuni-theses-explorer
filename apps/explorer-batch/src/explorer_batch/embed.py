@@ -21,7 +21,7 @@ from explorer.deployment import Deployment, LoggingConfig
 from explorer.domain import ConfigurationError
 from explorer.indexes.builders import INDEX_BUILDER
 from explorer.indexes.dense import DenseParams
-from explorer.indexes.specs import load_index_spec
+from explorer.indexes.specs import IndexSpec, load_index_spec
 from explorer.models.embedding import EMBEDDING, EncoderCache
 from explorer.registrations import builtin_registry
 from explorer.stopping import EXIT_LATER, StopFlag, stop_on_signals
@@ -62,13 +62,12 @@ def build_embed_app(
     ) -> None:
         """Write the chunks of the spec in scope into shards for an embedding job."""
         deployment = start_command(ctx)
-        params = load_dense_params(spec)
+        index_spec = load_dense_spec(spec)
         scope = deployment.read_scope()
         with batch_run(deployment, "embed export") as run:
             run.finished = export_chunks(
                 run.connection,
-                params.chunking,
-                params.encoder.spec,
+                index_spec,
                 scope,
                 run_folder,
                 shard_size,
@@ -135,8 +134,8 @@ def parse_shard_range(text: str | None) -> range | None:
     return range(first, last + 1)
 
 
-def load_dense_params(path: Path) -> DenseParams:
-    """Return the parameters of the dense index spec in `path`, its encoder checked.
+def load_dense_spec(path: Path) -> IndexSpec:
+    """Return the dense index spec in `path`, its parameters and its encoder checked.
 
     The encoder is checked here, because the job on the cluster would find a mistake in it
     only after the copy and the wait in the queue. Checking the parameters of BGE-M3 needs
@@ -153,4 +152,4 @@ def load_dense_params(path: Path) -> DenseParams:
         raise ConfigurationError(f"{path}: {spec.builder} embeds no chunks, use a dense spec")
     encoder = params.encoder.spec
     registry.get(EMBEDDING, encoder.name).load().check(encoder.params, str(path))
-    return params
+    return spec

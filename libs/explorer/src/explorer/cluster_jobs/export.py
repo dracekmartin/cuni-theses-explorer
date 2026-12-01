@@ -28,9 +28,11 @@ from explorer.cluster_jobs.shards import (
     write_export_manifest,
     write_shard,
 )
+from explorer.config import validate
 from explorer.db.connection import passing_failures
 from explorer.domain import ConfigurationError, ThesisId
-from explorer.models.embedding import EncoderSpec
+from explorer.indexes.dense import DenseParams
+from explorer.indexes.specs import IndexSpec
 from explorer.models.reference import REFERENCE_TEXTS
 from explorer.texts.chunker import list_chunked_versions, read_version
 
@@ -45,15 +47,14 @@ _REFERENCE = tuple(
 
 def export_chunks(
     connection: Connection[TupleRow],
-    chunking: str,
-    encoder: EncoderSpec,
+    spec: IndexSpec,
     scope: Collection[ThesisId] | None,
     run_folder: Path,
     shard_size: int,
     stopping: Callable[[], bool],
     counts: Counter[str],
 ) -> bool:
-    """Write the chunks of `chunking` into shards in `run_folder/in` and return True.
+    """Write the chunks of the dense `spec` into shards in `run_folder/in` and return True.
 
     Each shard holds `shard_size` chunks, the last one may hold fewer, and then the
     reference texts. The chunks follow the theses by id and each text from its start. With
@@ -63,8 +64,9 @@ def export_chunks(
     exports everything again.
 
     Raises:
-        ConfigurationError: `run_folder/in` exists already, the catalog has no snapshot
-            yet, the chunker never ran for `chunking`, or it has no chunks in `scope`.
+        ConfigurationError: `run_folder/in` exists already, `spec` has no parameters of
+            a dense index, the catalog has no snapshot yet, the chunker never ran for the
+            chunking, or it has no chunks in `scope`.
         Unavailable: The connection to the database broke off.
     """
     if shard_size < 1:
@@ -77,9 +79,7 @@ def export_chunks(
     shutil.rmtree(partial, ignore_errors=True)
     partial.mkdir(parents=True)
     try:
-        manifest = _write_shards(
-            connection, chunking, encoder, scope, partial, shard_size, stopping
-        )
+        manifest = _write_shards(connection, spec, scope, partial, shard_size, stopping)
         if manifest is None:
             return False
         write_export_manifest(partial, manifest)
@@ -94,13 +94,14 @@ def export_chunks(
 
 def _write_shards(
     connection: Connection[TupleRow],
-    chunking: str,
-    encoder: EncoderSpec,
+    spec: IndexSpec,
     scope: Collection[ThesisId] | None,
     folder: Path,
     shard_size: int,
     stopping: Callable[[], bool],
 ) -> ExportManifest | None:
+    params = validate(DenseParams, spec.params, f"index spec {spec.name}")
+    chunking = params.chunking
     shards: list[ShardFile] = []
     pending: list[ShardText] = []
     chunks = 0
@@ -146,9 +147,10 @@ def _write_shards(
         raise ConfigurationError(f"chunking {chunking} has no chunks in the scope")
     _logger.info("exported %d chunks of %d theses into %d shards", chunks, len(theses), len(shards))
     return ExportManifest(
+        spec=spec,
         chunking=chunking,
         snapshot=snapshot,
-        encoder=encoder,
+        encoder=params.encoder.spec,
         chunks=chunks,
         theses=len(theses),
         shards=tuple(shards),

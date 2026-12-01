@@ -836,7 +836,9 @@ The subpackage `explorer.cluster_jobs` reads and writes the files of the jobs. E
 a job has a folder whose `in/` holds the shards of texts to embed and their manifest.
 `explorer-batch embed export` writes them from the chunks of one chunking. A job with
 `explorer-batch embed run` writes the vectors of each shard into `out/`, with the job and
-the node that embedded them and the models of its GPUs.
+the node that embedded them and the models of its GPUs. The manifest of an export carries
+its index spec, and an encoder that gives each text its vector from `out/`, by the kind
+and the hash of the text, lets the builder of that spec build from them.
 
 #### Open
 

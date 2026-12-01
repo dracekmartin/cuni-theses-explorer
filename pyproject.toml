@@ -207,9 +207,10 @@ layers = [
     "adapters",
     "overview | explanations | maps",
     "search",
-    "indexes",
-    # The files of the jobs on the cluster, which an index build may read.
+    # The files of the jobs on the cluster. An export carries its index spec, and the
+    # vectors of a job go into an index build through an encoder.
     "cluster_jobs",
+    "indexes",
     "catalog | harvest | texts | models",
     # Every interface defines its kind here, and every part has a model of parameters.
     # The database is a boundary that every layer above may use.

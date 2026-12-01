@@ -24,6 +24,7 @@ from pydantic import AwareDatetime, Field, ValidationError
 
 from explorer.config import ConfigModel, validate
 from explorer.domain import ChunkId, ConfigurationError
+from explorer.indexes.specs import IndexSpec
 from explorer.models.embedding import EncoderSpec, Vectors
 from explorer.models.reference import TextKind
 
@@ -66,6 +67,9 @@ class ShardFile(ConfigModel):
 class ExportManifest(ConfigModel):
     """What one export holds, as `manifest.json` next to its shards."""
 
+    # The index spec whose chunks the export holds. `chunking` and `encoder` are its
+    # parameters, so that the job reads them without knowing the builder of the spec.
+    spec: IndexSpec
     chunking: str
     # The id of the newest snapshot of the catalog when the export read the chunks.
     snapshot: int

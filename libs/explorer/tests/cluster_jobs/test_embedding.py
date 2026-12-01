@@ -22,9 +22,18 @@ from explorer.cluster_jobs.shards import (
     write_shard_vectors,
 )
 from explorer.domain import ChunkId, ConfigurationError
+from explorer.indexes.specs import IndexSpec
 from explorer.models.embedding import EncoderSpec, Vectors
 
 _ENCODER = EncoderSpec("embed.fake-hash.v1", {"dimension": 4})
+_SPEC = IndexSpec.model_validate(
+    {
+        "name": "chunks.fake",
+        "builder": "index.dense.v1",
+        "chunking": "test",
+        "encoder": {"name": "embed.fake-hash.v1", "dimension": 4},
+    }
+)
 _ORIGIN = VectorOrigin(
     job="7", restart=0, node="fake-node", gpus=("Fake GPU",), driver="1.0", torch=None
 )
@@ -79,6 +88,7 @@ def _export(run_folder: Path, shards: int = 3) -> ExportManifest:
         for number in range(shards)
     )
     manifest = ExportManifest(
+        spec=_SPEC,
         chunking="test",
         snapshot=1,
         encoder=_ENCODER,

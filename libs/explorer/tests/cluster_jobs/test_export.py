@@ -9,6 +9,7 @@ from explorer.cluster_jobs.export import export_chunks
 from explorer.cluster_jobs.shards import ShardText, hash_text, read_export_manifest, read_shard
 from explorer.db.connection import DatabaseConfig, connect
 from explorer.domain import ChunkId, ConfigurationError, ThesisId
+from explorer.indexes.specs import IndexSpec
 from explorer.models.embedding import EncoderSpec
 from explorer.models.reference import REFERENCE_TEXTS
 from explorer.testing.corpus import CORPUS_CHUNKING, corpus_thesis, fill_chunks
@@ -18,6 +19,14 @@ from explorer.testing.fake_dspace import FakeDspace
 pytestmark = pytest.mark.db
 
 _ENCODER = EncoderSpec("embed.fake-hash.v1", {"dimension": 16})
+_SPEC = IndexSpec.model_validate(
+    {
+        "name": "chunks.fake",
+        "builder": "index.dense.v1",
+        "chunking": CORPUS_CHUNKING.name,
+        "encoder": {"name": "embed.fake-hash.v1", "dimension": 16},
+    }
+)
 _REFERENCE = [
     ShardText(chunk_id=None, kind=kind, text_hash=hash_text(text), text=text)
     for kind, text in REFERENCE_TEXTS
@@ -41,9 +50,7 @@ def _export(
 ) -> tuple[bool, Counter[str]]:
     counts: Counter[str] = Counter()
     with connect(database, TEST_PASSWORD) as connection:
-        finished = export_chunks(
-            connection, CORPUS_CHUNKING.name, _ENCODER, scope, folder, shard_size, stopping, counts
-        )
+        finished = export_chunks(connection, _SPEC, scope, folder, shard_size, stopping, counts)
     return finished, counts
 
 
@@ -85,6 +92,7 @@ def test_manifest_names_the_chunking_the_snapshot_the_encoder_and_the_counts(
     manifest = read_export_manifest(tmp_path / "run" / "in")
     with connect(corpus, TEST_PASSWORD) as connection:
         snapshot = find_latest_snapshot(connection)
+    assert manifest.spec == _SPEC
     assert (manifest.chunking, manifest.snapshot, manifest.encoder) == (
         "corpus",
         snapshot,
@@ -196,10 +204,23 @@ def test_catalog_without_a_snapshot_is_a_configuration_error(
 def test_chunking_that_never_ran_is_a_configuration_error(
     corpus: DatabaseConfig, tmp_path: Path
 ) -> None:
+    other = IndexSpec.model_validate({**_SPEC.model_dump(), "chunking": "other"})
     with (
         connect(corpus, TEST_PASSWORD) as connection,
         pytest.raises(ConfigurationError, match="has no chunks, run explorer-batch chunk"),
     ):
-        export_chunks(
-            connection, "other", _ENCODER, None, tmp_path / "run", 3, lambda: False, Counter()
-        )
+        export_chunks(connection, other, None, tmp_path / "run", 3, lambda: False, Counter())
+
+
+def test_spec_without_the_parameters_of_a_dense_index_is_a_configuration_error(
+    corpus: DatabaseConfig, tmp_path: Path
+) -> None:
+    sparse = IndexSpec.model_validate(
+        {"name": "chunks.sparse", "builder": "index.sparse.v1", "chunking": "corpus"}
+    )
+    with (
+        connect(corpus, TEST_PASSWORD) as connection,
+        pytest.raises(ConfigurationError, match=r"index spec chunks.sparse"),
+    ):
+        export_chunks(connection, sparse, None, tmp_path / "run", 3, lambda: False, Counter())
+    assert not (tmp_path / "run" / "in").exists()

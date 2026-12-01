@@ -16,6 +16,7 @@ from explorer.cluster_jobs.shards import (
     write_shard,
 )
 from explorer.domain import ChunkId, ConfigurationError
+from explorer.indexes.specs import IndexSpec
 from explorer.models.embedding import EncoderSpec
 
 _TEXTS = [
@@ -101,7 +102,16 @@ def test_line_that_is_no_text_names_its_number_without_the_text(tmp_path: Path) 
 
 
 def test_manifest_is_read_back(tmp_path: Path) -> None:
+    spec = IndexSpec.model_validate(
+        {
+            "name": "chunks.fake",
+            "builder": "index.dense.v1",
+            "chunking": "sentences_1000",
+            "encoder": {"name": "embed.fake-hash.v1", "dimension": 16},
+        }
+    )
     manifest = ExportManifest(
+        spec=spec,
         chunking="sentences_1000",
         snapshot=3,
         encoder=EncoderSpec("embed.fake-hash.v1", {"dimension": 16}),

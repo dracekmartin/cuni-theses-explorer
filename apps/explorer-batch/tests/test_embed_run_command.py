@@ -21,6 +21,7 @@ from explorer.cluster_jobs.shards import (
     write_shard,
 )
 from explorer.domain import ChunkId
+from explorer.indexes.specs import IndexSpec
 from explorer.models.embedding import EncoderSpec
 from explorer_batch.cli import EXIT_CONFIGURATION, EXIT_LATER, main
 from explorer_batch.embed import parse_shard_range
@@ -54,7 +55,16 @@ def _export(run_folder: Path, shards: int = 3, words: int = 4) -> None:
                 ],
             )
         )
+    spec = IndexSpec.model_validate(
+        {
+            "name": "chunks.fake",
+            "builder": "index.dense.v1",
+            "chunking": "test",
+            "encoder": {"name": "embed.fake-hash.v1", "dimension": 16},
+        }
+    )
     manifest = ExportManifest(
+        spec=spec,
         chunking="test",
         snapshot=1,
         encoder=EncoderSpec("embed.fake-hash.v1", {"dimension": 16}),

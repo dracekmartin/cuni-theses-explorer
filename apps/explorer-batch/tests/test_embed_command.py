@@ -70,6 +70,7 @@ def test_embed_export_writes_the_chunks_in_scope_and_records_its_run(
     arguments = ["embed", "export", str(_spec(tmp_path)), str(run_folder), "--shard-size", "3"]
     assert _run(monkeypatch, "--config", str(config), *arguments) == 0
     manifest = read_export_manifest(run_folder / "in")
+    assert manifest.spec.name == "chunks.fake"
     assert (manifest.chunking, manifest.chunks, manifest.theses) == ("corpus", 4, 1)
     assert manifest.encoder == EncoderSpec("embed.fake-hash.v1", {"dimension": 16})
     assert [shard.texts for shard in manifest.shards] == [3 + 7, 1 + 7]
