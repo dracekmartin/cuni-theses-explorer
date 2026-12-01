@@ -1,3 +1,4 @@
+import shutil
 import sys
 from collections import Counter
 from collections.abc import Sequence
@@ -47,16 +48,20 @@ class _TurnedEncoder:
         return -_FAKE.embed_chunks(texts)
 
 
-def _embedded_run(database: DatabaseConfig, tmp_path: Path, job: str = "7") -> Path:
+def _embedded_run(database: DatabaseConfig, tmp_path: Path) -> Path:
     """A run folder with the chunks of the database exported and embedded as on the cluster."""
-    run_folder = tmp_path / f"run-{job}"
+    run_folder = tmp_path / "run-7"
     with connect(database, TEST_PASSWORD) as connection:
         export_chunks(connection, _SPEC, None, run_folder, 3, lambda: False, Counter())
+    _embed(run_folder, "7", tmp_path)
+    return run_folder
+
+
+def _embed(run_folder: Path, job: str, tmp_path: Path) -> None:
     manifest = read_export_manifest(run_folder / "in")
     origin = find_origin({"SLURM_JOB_ID": job, "SLURMD_NODENAME": "uk-g6-05"}, tmp_path)
     numbers = range(len(manifest.shards))
     embed_shards(run_folder, manifest, numbers, _TurnedEncoder(), origin, lambda: False, Counter())
-    return run_folder
 
 
 def _config(tmp_path: Path, database: DatabaseConfig, index_specs: str = "") -> Path:
@@ -106,8 +111,15 @@ def test_run_that_adds_no_vectors_keeps_their_origin(
 ) -> None:
     fill_chunks(database, FakeDspace([corpus_thesis(1)]), tmp_path / "files")
     config = _config(tmp_path, database)
-    assert _build(monkeypatch, config, _embedded_run(database, tmp_path, job="7")) == 0
-    assert _build(monkeypatch, config, _embedded_run(database, tmp_path, job="8")) == 0
+    first = _embedded_run(database, tmp_path)
+    assert _build(monkeypatch, config, first) == 0
+    # A copy of the export, because a second export would rename a second folder of new
+    # files. On Windows the rename waits while another process, such as the virus scanner,
+    # still reads them.
+    second = tmp_path / "run-8"
+    shutil.copytree(first / "in", second / "in")
+    _embed(second, "8", tmp_path)
+    assert _build(monkeypatch, config, second) == 0
     with connect(database, TEST_PASSWORD) as connection:
         current = find_current_build(connection, _SPEC.name)
     assert current is not None

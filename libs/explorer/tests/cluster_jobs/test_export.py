@@ -70,6 +70,15 @@ def _exported(folder: Path) -> list[list[ShardText]]:
     return [read_shard(folder / "in", shard) for shard in manifest.shards]
 
 
+def _whole_export(chunks: list[ShardText]) -> list[list[ShardText]]:
+    """Return the shards that a whole export of the corpus writes, three chunks in each."""
+    return [
+        [*chunks[0:3], *_REFERENCE],
+        [*chunks[3:6], *_REFERENCE],
+        [*chunks[6:8], *_REFERENCE],
+    ]
+
+
 def test_chunks_go_into_shards_each_ending_with_the_reference_texts(
     corpus: DatabaseConfig, tmp_path: Path
 ) -> None:
@@ -77,11 +86,7 @@ def test_chunks_go_into_shards_each_ending_with_the_reference_texts(
     chunks = _stored_chunks(corpus)
     assert len(chunks) == 8
     assert finished
-    assert _exported(tmp_path / "run") == [
-        [*chunks[0:3], *_REFERENCE],
-        [*chunks[3:6], *_REFERENCE],
-        [*chunks[6:8], *_REFERENCE],
-    ]
+    assert _exported(tmp_path / "run") == _whole_export(chunks)
     assert counts == Counter(chunks=8, theses=2, shards=3)
 
 
@@ -132,26 +137,25 @@ def test_chunks_deleted_during_the_export_are_still_exported(
     chunks = _stored_chunks(corpus)
     finished, counts = _export(corpus, tmp_path / "run", stopping=delete_the_second_thesis)
     assert finished
-    assert _exported(tmp_path / "run") == [
-        [*chunks[0:3], *_REFERENCE],
-        [*chunks[3:6], *_REFERENCE],
-        [*chunks[6:8], *_REFERENCE],
-    ]
+    assert _exported(tmp_path / "run") == _whole_export(chunks)
     assert counts["chunks"] == 8
 
 
 def test_stopped_export_leaves_nothing_and_the_next_run_exports_the_same(
     corpus: DatabaseConfig, tmp_path: Path
 ) -> None:
-    finished, counts = _export(corpus, tmp_path / "stopped", stopping=lambda: True)
+    finished, counts = _export(corpus, tmp_path / "run", stopping=lambda: True)
     assert not finished
     assert counts == Counter()
-    assert list((tmp_path / "stopped").iterdir()) == []
-    _export(corpus, tmp_path / "stopped")
-    _export(corpus, tmp_path / "whole")
-    stopped = read_export_manifest(tmp_path / "stopped" / "in")
-    whole = read_export_manifest(tmp_path / "whole" / "in")
-    assert stopped.shards == whole.shards
+    assert list((tmp_path / "run").iterdir()) == []
+    finished, counts = _export(corpus, tmp_path / "run")
+    assert finished
+    # No second export to compare with: it would rename a second folder of new files. On
+    # Windows the rename waits while another process, such as the virus scanner, still
+    # reads them. While an index build loaded the notebook, three exports in this test
+    # took longer than the 120 s that pytest-timeout allows.
+    assert _exported(tmp_path / "run") == _whole_export(_stored_chunks(corpus))
+    assert counts == Counter(chunks=8, theses=2, shards=3)
 
 
 def test_export_stopped_after_the_first_thesis_writes_no_shard_of_it(
