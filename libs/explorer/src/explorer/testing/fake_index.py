@@ -49,16 +49,13 @@ class FakeDenseIndex:
 
     @property
     def index_build(self) -> IndexBuild:
-        """Return the build that the test gave, `FAKE_BUILD` by default."""
         return self._index_build
 
     @property
     def encoder(self) -> EncoderSpec:
-        """Return the fake encoder of the chunks."""
         return self._encoder
 
     def find_nearest(self, vector: Vector, count: int) -> ChunkRanking:
-        """Return at most `count` chunks nearest to `vector`, compared with every chunk."""
         # The fake encoder returns vectors of length 1, so the dot product is the cosine.
         scores = self._vectors @ vector
         return ChunkRanking.from_chunks(

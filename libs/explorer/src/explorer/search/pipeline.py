@@ -100,7 +100,6 @@ class PipelineSearcher:
 
     @property
     def indexes(self) -> Mapping[str, DenseIndex]:
-        """Return the `DenseIndex` of each index spec that its steps search, by spec name."""
         return self._indexes
 
     @property

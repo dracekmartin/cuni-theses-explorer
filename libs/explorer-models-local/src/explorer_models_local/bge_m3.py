@@ -48,15 +48,12 @@ class BgeM3Encoder:
 
     @property
     def dimension(self) -> int:
-        """Return the number of components of every vector, 1024."""
         return DIMENSION
 
     def embed_queries(self, texts: Sequence[str]) -> Vectors:
-        """Return one vector per query."""
         return self._embed(texts)
 
     def embed_chunks(self, texts: Sequence[str]) -> Vectors:
-        """Return one vector per chunk."""
         return self._embed(texts)
 
     def _embed(self, texts: Sequence[str]) -> Vectors:

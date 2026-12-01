@@ -43,19 +43,16 @@ class DenseSource(Step):
     @property
     @override
     def indexes(self) -> frozenset[str]:
-        """Return the one index spec from its keys."""
         return frozenset({self._params.index})
 
     @override
     def find_output_unit(self, inputs: Sequence[RankedUnit]) -> RankedUnit:
-        """Return chunks."""
         return RankedUnit.CHUNKS
 
     @override
     def run(
         self, query: Query, inputs: Sequence[Ranking], indexes: Mapping[str, DenseIndex]
     ) -> Ranking:
-        """Return at most `depth` chunks nearest to the query in the build of its index spec."""
         index = indexes[self._params.index]
         return index.find_nearest(query.find_embedding(index.encoder), self._params.depth)
 

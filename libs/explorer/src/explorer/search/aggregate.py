@@ -41,7 +41,6 @@ class BestChunkAggregation(Step):
     @property
     @override
     def inputs(self) -> tuple[str, ...]:
-        """Return the step whose chunks it reads."""
         return (self._params.input,)
 
     @property
@@ -61,7 +60,6 @@ class BestChunkAggregation(Step):
     def run(
         self, query: Query, inputs: Sequence[Ranking], indexes: Mapping[str, DenseIndex]
     ) -> Ranking:
-        """Return the theses of the chunks in its input, ranked by `rank_by_best_chunk`."""
         (ranking,) = inputs
         if not isinstance(ranking, ChunkRanking):
             raise TypeError("aggregate.best.v1 got theses, the setup loader checks the units")

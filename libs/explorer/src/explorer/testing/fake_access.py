@@ -30,5 +30,4 @@ class FakeAccess:
         self._access.pop(ThesisId(thesis_id), None)
 
     def __call__(self, thesis_ids: Collection[ThesisId]) -> dict[ThesisId, ThesisAccess]:
-        """Return the access of each thesis in `thesis_ids` that the test set."""
         return {t: self._access[t] for t in thesis_ids if t in self._access}
