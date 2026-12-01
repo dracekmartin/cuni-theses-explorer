@@ -90,6 +90,13 @@ def synchronize(
     return True
 
 
+def find_latest_snapshot(connection: Connection[TupleRow]) -> int | None:
+    """Return the id of the newest snapshot, or None before the first harvest has finished."""
+    with passing_failures(connection, "cannot read the snapshots of the catalog"):
+        row = connection.execute("SELECT max(id) FROM catalog.snapshots").fetchone()
+    return None if row is None else row[0]
+
+
 def _start_or_continue_harvest(
     connection: Connection[TupleRow],
     source: RecordSource,

@@ -10,3 +10,6 @@ ChunkId = NewType("ChunkId", int)
 
 Version = NewType("Version", int)
 """The number of a version of a thesis in the catalog, counted from 1 for each thesis."""
+
+type VersionKey = tuple[ThesisId, Version]
+"""One version of one thesis, such as `("fake-0001", 2)`."""

@@ -643,6 +643,12 @@ Every builder keeps the same contract:
   of every setup that uses it without a restart, and a cached result never outlives the
   index it came from.
 
+In the code, `IndexBuilder` in `explorer.indexes.builders` has the methods `find_changes`
+and `build`, and the registry knows builders by the kind `INDEX_BUILDER`. A builder reads
+the changes from the chunks of its chunking, which the chunker keeps in step with the
+catalog in its own runs. The manifest records the newest snapshot of the catalog when the
+run started, and the chunks can lag behind it.
+
 Where builds run:
 
 - New theses go into the existing builds on the serving node. The builders embed their
@@ -676,8 +682,8 @@ Where builds run:
 Extractor.extract(version, files) -> text, or none with a reason
 Chunker.chunk(text, chunking) -> chunks with position and language
 Lemmatizer.lemmas(text, language) -> lemmas
-IndexBuilder.changes(catalog) -> versions to add and versions to remove since its last build
-IndexBuilder.build(changes) -> updated index build and its manifest
+IndexBuilder.find_changes(build) -> versions to add and versions to remove, newest snapshot
+IndexBuilder.build(build, changes) -> updated index build and its manifest
 ```
 
 ### 4.3 Topic map and overview

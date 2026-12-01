@@ -7,7 +7,7 @@ import pytest
 from explorer.db.connection import DatabaseConfig, connect
 from explorer.domain import BodyText, ConfigurationError, Language, ThesisId, Version
 from explorer.testing.database import TEST_PASSWORD
-from explorer.texts.chunker import chunk_texts
+from explorer.texts.chunker import chunk_texts, list_chunked_versions, read_chunks
 from explorer.texts.chunking import ChunkingConfig
 from explorer.texts.storage import TextStorage
 
@@ -172,3 +172,31 @@ def test_stopped_chunking_continues_to_the_same_chunks(
     assert _chunks(database) == expected
     # No version was chunked twice: the second run did only what the first left.
     assert counts["versions_chunked"] == len(texts) - units
+
+
+def test_chunked_versions_and_their_chunks_are_read_back(
+    database: DatabaseConfig, tmp_path: Path
+) -> None:
+    storage = _storage(tmp_path, {_text(1): f"{_CZECH} {_ENGLISH}", _text(2): ""})
+    _chunk(database, storage, [_text(1), _text(2)])
+    with connect(database, TEST_PASSWORD) as connection:
+        versions = list_chunked_versions(connection, _CHUNKING.name)
+        chunks = read_chunks(connection, _CHUNKING.name, ThesisId("fake-0001"), Version(1))
+    assert versions == {(ThesisId("fake-0001"), Version(1)), (ThesisId("fake-0002"), Version(1))}
+    assert [(chunk.source, chunk.text) for chunk in chunks] == [
+        ("body", _CZECH),
+        ("body", _ENGLISH),
+    ]
+
+
+@pytest.mark.parametrize("name", ["never", "TEST"])
+def test_chunking_that_never_ran_is_a_configuration_error(
+    database: DatabaseConfig, tmp_path: Path, name: str
+) -> None:
+    # The chunking test exists, and PostgreSQL would find it under TEST without quotes.
+    _chunk(database, _storage(tmp_path, {_text(1): _CZECH}), [_text(1)])
+    with (
+        connect(database, TEST_PASSWORD) as connection,
+        pytest.raises(ConfigurationError, match=f"chunking {name} has no chunks"),
+    ):
+        list_chunked_versions(connection, name)

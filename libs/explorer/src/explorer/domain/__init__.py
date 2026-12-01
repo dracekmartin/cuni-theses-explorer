@@ -7,7 +7,7 @@ from explorer.domain.errors import (
     NotFound,
     Unavailable,
 )
-from explorer.domain.ids import ChunkId, ThesisId, Version
+from explorer.domain.ids import ChunkId, ThesisId, Version, VersionKey
 from explorer.domain.languages import Language, shorten_language
 from explorer.domain.theses import (
     AccessStatus,
@@ -37,6 +37,7 @@ __all__ = [
     "ThesisRecord",
     "Unavailable",
     "Version",
+    "VersionKey",
     "find_body_file",
     "shorten_language",
 ]

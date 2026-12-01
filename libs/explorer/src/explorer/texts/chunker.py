@@ -16,13 +16,14 @@ are written in one transaction, so a stopped run leaves no version split in half
 import logging
 from collections import Counter
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 
 from psycopg import Connection, sql
 from psycopg.rows import TupleRow
 from psycopg.types.json import Jsonb
 
 from explorer.db.connection import passing_failures
-from explorer.domain import BodyText, ConfigurationError, ThesisId, Version
+from explorer.domain import BodyText, ChunkId, ConfigurationError, ThesisId, Version, VersionKey
 from explorer.texts.chunking import ChunkingConfig, detect_language, split_text
 from explorer.texts.storage import TextStorage
 
@@ -30,9 +31,57 @@ _logger = logging.getLogger(__name__)
 _BODY = "body"
 
 
-def schema_name(chunking: ChunkingConfig) -> str:
+@dataclass(frozen=True, slots=True)
+class StoredChunk:
+    """A chunk of one version of a thesis as the schema of its chunking holds it."""
+
+    chunk_id: ChunkId
+    # Where the text comes from, `body` for the text of the thesis.
+    source: str
+    text: str
+
+
+def schema_of_chunking(name: str) -> str:
     """Return the name of the PostgreSQL schema of a chunking, such as `chunks_sentences_1000`."""
-    return f"chunks_{chunking.name}"
+    return f"chunks_{name}"
+
+
+def list_chunked_versions(connection: Connection[TupleRow], name: str) -> set[VersionKey]:
+    """Return the versions that the chunking `name` has split, those without chunks included.
+
+    Raises:
+        ConfigurationError: The chunking has no schema, because no run of the chunker made it.
+    """
+    schema = schema_of_chunking(name)
+    with passing_failures(connection, "cannot read the versions of a chunking"):
+        found = connection.execute(
+            "SELECT 1 FROM pg_tables WHERE schemaname = %s AND tablename = 'versions'", (schema,)
+        ).fetchone()
+        if found is None:
+            raise ConfigurationError(f"chunking {name} has no chunks, run explorer-batch chunk")
+        rows = connection.execute(
+            sql.SQL("SELECT thesis_id, version FROM {}.versions").format(sql.Identifier(schema))
+        ).fetchall()
+    return {(ThesisId(thesis_id), Version(version)) for thesis_id, version in rows}
+
+
+def read_chunks(
+    connection: Connection[TupleRow], name: str, thesis_id: ThesisId, version: Version
+) -> list[StoredChunk]:
+    """Return the chunks of one version in the chunking `name`, in the order of the text.
+
+    A version that the chunking does not hold gives an empty list, as a version without
+    chunks does.
+    """
+    with passing_failures(connection, "cannot read the chunks of a version"):
+        rows = connection.execute(
+            sql.SQL(
+                "SELECT id, source, text FROM {}.chunks"
+                " WHERE thesis_id = %s AND version = %s ORDER BY position"
+            ).format(sql.Identifier(schema_of_chunking(name))),
+            (thesis_id, version),
+        ).fetchall()
+    return [StoredChunk(ChunkId(chunk_id), source, text) for chunk_id, source, text in rows]
 
 
 def chunk_texts(
@@ -61,7 +110,7 @@ def chunk_texts(
         listed = {(text.thesis_id, text.version): text for text in texts}
         rows = connection.execute(
             sql.SQL("SELECT thesis_id, version FROM {}.versions").format(
-                sql.Identifier(schema_name(chunking))
+                sql.Identifier(schema_of_chunking(chunking.name))
             )
         ).fetchall()
         chunked = {(ThesisId(thesis_id), Version(version)) for thesis_id, version in rows}
@@ -83,7 +132,7 @@ def chunk_texts(
 
 
 def _create_or_check_schema(connection: Connection[TupleRow], chunking: ChunkingConfig) -> None:
-    name = sql.Identifier(schema_name(chunking))
+    name = sql.Identifier(schema_of_chunking(chunking.name))
     settings = chunking.model_dump(mode="json")
     with connection.transaction():
         connection.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(name))
@@ -132,7 +181,7 @@ def _delete_version(
 ) -> None:
     connection.execute(
         sql.SQL("DELETE FROM {}.versions WHERE thesis_id = %s AND version = %s").format(
-            sql.Identifier(schema_name(chunking))
+            sql.Identifier(schema_of_chunking(chunking.name))
         ),
         (thesis_id, version),
     )
@@ -143,7 +192,7 @@ def _chunk_version(
     connection: Connection[TupleRow], chunking: ChunkingConfig, text: BodyText, content: str
 ) -> int:
     pieces = split_text(content, chunking.max_chars)
-    name = sql.Identifier(schema_name(chunking))
+    name = sql.Identifier(schema_of_chunking(chunking.name))
     with connection.transaction():
         connection.execute(
             sql.SQL(

@@ -5,6 +5,7 @@ from collections.abc import Collection
 from psycopg import Connection
 from psycopg.rows import TupleRow
 
+from explorer.catalog.sync import find_latest_snapshot
 from explorer.catalog.versions import decode_files
 from explorer.db.connection import passing_failures
 from explorer.domain import AccessStatus, BodyText, ThesisId, Version, find_body_file
@@ -30,7 +31,7 @@ def list_body_texts(
         " WHERE t.status = %s"
     )
     with passing_failures(connection, "cannot read the texts of the catalog"):
-        if connection.execute("SELECT 1 FROM catalog.snapshots LIMIT 1").fetchone() is None:
+        if find_latest_snapshot(connection) is None:
             return None
         if scope is None:
             rows = connection.execute(query + " ORDER BY t.id", (AccessStatus.PUBLIC,))
