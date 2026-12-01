@@ -162,18 +162,17 @@ def index_build(ctx: typer.Context) -> None:
         registry.get(INDEX_BUILDER, spec.builder).load().create(spec.params, f"index {spec.name}")
         for spec in specs
     ]
-    encoders = EncoderCache(registry, deployment.config.models.device)
-    for builder in builders:
-        builder.load_models(encoders)
+    cache = EncoderCache(registry, deployment.config.models.device)
+    encoders = [None if b.encoder is None else cache.get(b.encoder) for b in builders]
     with batch_run(deployment, "index build") as run:
-        for spec, builder in zip(specs, builders, strict=True):
+        for spec, builder, encoder in zip(specs, builders, encoders, strict=True):
             if run.stop.is_set():
                 run.finished = False
                 return
             build_id = find_or_start_build(run.connection, spec)
             changes = builder.find_changes(run.connection, build_id)
             stopping = run.stop.is_set
-            if not builder.build(run.connection, build_id, changes, encoders, stopping, run.counts):
+            if not builder.build(run.connection, build_id, changes, encoder, stopping, run.counts):
                 run.finished = False
                 return
 

@@ -41,7 +41,7 @@ from explorer.indexes.builds import (
     save_manifest,
     schema_of_build,
 )
-from explorer.models.embedding import EmbeddingProvider, EncoderCache, EncoderSpec, Vector
+from explorer.models.embedding import EmbeddingProvider, EncoderSpec, Vector
 from explorer.models.reference import (
     ReferenceOutputs,
     check_reference_outputs,
@@ -90,8 +90,9 @@ class DenseBuilder:
     def __init__(self, params: DenseParams) -> None:
         self._params = params
 
-    def load_models(self, encoders: EncoderCache) -> None:
-        encoders.get(self._params.encoder.spec)
+    @property
+    def encoder(self) -> EncoderSpec:
+        return self._params.encoder.spec
 
     def find_changes(self, connection: Connection[TupleRow], build_id: int) -> IndexChanges:
         snapshot = find_latest_snapshot(connection)
@@ -127,11 +128,14 @@ class DenseBuilder:
         connection: Connection[TupleRow],
         build_id: int,
         changes: IndexChanges,
-        encoders: EncoderCache,
+        encoder: EmbeddingProvider | None,
         stopping: Callable[[], bool],
         counts: Counter[str],
+        *,
+        vectors_from: str | None = None,
     ) -> bool:
-        encoder = encoders.get(self._params.encoder.spec)
+        if encoder is None:
+            raise ValueError("index.dense.v1 needs an encoder of its chunks")
         reference = _prepare_build(connection, build_id, encoder)
         for key in changes.remove:
             if stopping():
@@ -141,7 +145,7 @@ class DenseBuilder:
         if not self._add(connection, build_id, changes.add, encoder, stopping, counts):
             return False
         if changes.snapshot is not None:
-            _save_manifest(connection, build_id, changes.snapshot, reference)
+            _save_manifest(connection, build_id, changes.snapshot, reference, vectors_from)
         return True
 
     def _add(
@@ -461,7 +465,11 @@ def _mark_changed(connection: Connection[TupleRow], build_id: int) -> None:
 
 
 def _save_manifest(
-    connection: Connection[TupleRow], build_id: int, snapshot: int, reference: ReferenceOutputs
+    connection: Connection[TupleRow],
+    build_id: int,
+    snapshot: int,
+    reference: ReferenceOutputs,
+    vectors_from: str | None,
 ) -> None:
     schema = sql.Identifier(schema_of_build(build_id))
     with (
@@ -479,6 +487,8 @@ def _save_manifest(
             raise AssertionError("SELECT of the state of a build returned no row")
         chunks, theses, changed = row
         previous = find_manifest(connection, build_id)
+        if vectors_from is None and previous is not None:
+            vectors_from = previous.vectors_from
         manifest = Manifest(
             revision=1 if previous is None else previous.revision + int(changed),
             snapshot=snapshot,
@@ -487,6 +497,7 @@ def _save_manifest(
             host=socket.gethostname(),
             finished_at=datetime.now(UTC),
             reference_outputs=reference,
+            vectors_from=vectors_from,
         )
         save_manifest(connection, build_id, manifest)
         connection.execute(sql.SQL("UPDATE {}.state SET unsaved_changes = false").format(schema))

@@ -14,7 +14,7 @@ from psycopg import Connection
 from psycopg.rows import TupleRow
 
 from explorer.domain import VersionKey
-from explorer.models.embedding import EncoderCache
+from explorer.models.embedding import EmbeddingProvider, EncoderSpec
 from explorer.registry import Kind
 
 
@@ -42,17 +42,13 @@ class IndexBuilder(Protocol):
     the caller runs one at a time, as the lock of a batch command does.
     """
 
-    def load_models(self, encoders: EncoderCache) -> None:
-        """Create the encoders that `build` uses, which loads their models and checks them.
+    @property
+    def encoder(self) -> EncoderSpec | None:
+        """Return the encoder whose vectors the build holds, or None for a builder without.
 
-        A program calls it before its run starts, so that a model whose reference outputs
-        differ stops the program before it changes anything. A builder without a model does
-        nothing.
-
-        Raises:
-            ConfigurationError: An encoder of the spec is unknown, has wrong parameters or
-                fails its reference outputs.
-            Unavailable: The model of an encoder cannot be loaded.
+        A caller that runs this encoder in its program creates it with `EncoderCache` before
+        it starts the run, so that a model whose reference outputs differ stops the program
+        before it changes anything.
         """
         ...
 
@@ -72,19 +68,29 @@ class IndexBuilder(Protocol):
         connection: Connection[TupleRow],
         build_id: int,
         changes: IndexChanges,
-        encoders: EncoderCache,
+        encoder: EmbeddingProvider | None,
         stopping: Callable[[], bool],
         counts: Counter[str],
+        *,
+        vectors_from: str | None = None,
     ) -> bool:
         """Apply `changes` to the build and return False when `stopping` ended the run early.
 
         After the last change the builder saves the manifest of the build with the snapshot
-        of `changes` through `save_manifest`. Without a snapshot it saves none.
-        `encoders` gives the encoder that a spec names. `counts` grows with what the run did.
+        of `changes` through `save_manifest`. Without a snapshot it saves none. `counts`
+        grows with what the run did.
+
+        `encoder` embeds the chunks, and it is None only for a builder whose `encoder` is
+        None. It is the encoder that `self.encoder` names, or one that reads vectors computed
+        elsewhere, and `vectors_from` then says where, for the manifest. Such an encoder has
+        to give the vectors of the model that `self.encoder` names, and it has to embed the
+        reference texts of `explorer.models.reference` as queries and as chunks, because the
+        builder computes the reference outputs of a new build with it and checks it against
+        them in later runs. A new build cannot tell which model gave its first vectors, so it
+        trusts the encoder that it gets.
 
         Raises:
-            ConfigurationError: The encoder of the spec gives other vectors than when the
-                build started.
+            ConfigurationError: The encoder gives other vectors than when the build started.
         """
         ...
 

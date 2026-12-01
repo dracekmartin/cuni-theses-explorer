@@ -78,8 +78,9 @@ def _run(
     builder = _builder(name)
     with connect(database, TEST_PASSWORD) as connection:
         changes = builder.find_changes(connection, build_id)
-        encoders = EncoderCache(_REGISTRY, "cpu")
-        return builder.build(connection, build_id, changes, encoders, stopping, Counter())
+        spec = builder.encoder
+        encoder = None if spec is None else EncoderCache(_REGISTRY, "cpu").get(spec)
+        return builder.build(connection, build_id, changes, encoder, stopping, Counter())
 
 
 def _is_up_to_date(database: DatabaseConfig, name: str, build_id: int) -> bool:

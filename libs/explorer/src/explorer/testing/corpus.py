@@ -141,7 +141,8 @@ class SyntheticCorpus:
         with connect(self.database, TEST_PASSWORD) as connection:
             build_id = find_or_start_build(connection, CORPUS_INDEX)
             changes = builder.find_changes(connection, build_id)
-            builder.build(connection, build_id, changes, encoders, lambda: False, Counter())
+            encoder = encoders.get(builder.encoder)
+            builder.build(connection, build_id, changes, encoder, lambda: False, Counter())
 
     def update(self) -> None:
         """Run a full synchronization, the extraction with the chunking and the index build."""

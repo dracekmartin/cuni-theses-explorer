@@ -715,10 +715,11 @@ revision of the entries, the snapshot, the numbers of chunks and theses, the com
 the time. The revision is 1 after the first finished run and grows by one with each
 finished run that changed the entries. A run changes the entries before it saves the next
 revision, so the same revision of a build means the same entries only while no run of the
-builder works on it. The manifest of
-a dense build also keeps the reference outputs of its encoder (section 7.8). A spec whose
-builder or parameters change needs a new name. The current build of a spec is its newest
-build with a finished run, so a new build replaces the old one only after its first run.
+builder works on it. The manifest of a dense build also keeps the reference outputs of its
+encoder (section 7.8), and where its vectors were computed when a run took them from
+elsewhere than a model in its own program. A spec whose builder or parameters change needs
+a new name. The current build of a spec is its newest build with a finished run, so a new
+build replaces the old one only after its first run.
 
 Every builder keeps the same contract:
 
@@ -742,10 +743,12 @@ first version).
 
 `explorer-batch index build` runs the builder of each index spec that the deployment
 configuration names in `index_specs`, all in one run of a batch command. In the code,
-`IndexBuilder` in `explorer.indexes.builders` has the methods `find_changes`
-and `build`, and the registry knows builders by the kind `INDEX_BUILDER`. A builder reads
-the changes from the chunks of its chunking, which the chunker keeps in step with the
-catalog in its own runs. The manifest records the newest snapshot of the catalog when the
+`IndexBuilder` in `explorer.indexes.builders` names its encoder and has the methods
+`find_changes` and `build`, and the registry knows builders by the kind `INDEX_BUILDER`.
+The caller creates the encoder before the run and passes it to `build`, so `index build`
+can also pass an encoder that reads the vectors that a job on the cluster computed. A
+builder reads the changes from the chunks of its chunking, which the chunker keeps in step
+with the catalog in its own runs. The manifest records the newest snapshot of the catalog when the
 run started, and the chunks can lag behind it, so the fingerprint of a setup records the
 revision and not the snapshot. The first builder, `index.dense.v1`, keeps one vector per
 chunk as `halfvec` under an HNSW index for cosine distance. It writes chunks in batches,

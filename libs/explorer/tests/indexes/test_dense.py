@@ -42,14 +42,19 @@ def _builder() -> dense.DenseBuilder:
 
 
 def _run(
-    database: DatabaseConfig, build_id: int, stopping: Callable[[], bool] = lambda: False
+    database: DatabaseConfig,
+    build_id: int,
+    stopping: Callable[[], bool] = lambda: False,
+    vectors_from: str | None = None,
 ) -> tuple[bool, Counter[str]]:
     counts: Counter[str] = Counter()
     builder = _builder()
     with connect(database, TEST_PASSWORD) as connection:
         changes = builder.find_changes(connection, build_id)
-        encoders = EncoderCache(builtin_registry(), "cpu")
-        finished = builder.build(connection, build_id, changes, encoders, stopping, counts)
+        encoder = EncoderCache(builtin_registry(), "cpu").get(builder.encoder)
+        finished = builder.build(
+            connection, build_id, changes, encoder, stopping, counts, vectors_from=vectors_from
+        )
     return finished, counts
 
 
@@ -119,6 +124,7 @@ def test_build_embeds_every_chunk_and_becomes_current(
     assert current.build_id == build_id
     assert current.manifest.snapshot == snapshot
     assert current.manifest.revision == 1
+    assert current.manifest.vectors_from is None
     assert (current.manifest.chunks, current.manifest.theses) == (7, 2)
     assert current.manifest.reference_outputs is not None
 
@@ -257,3 +263,33 @@ def test_version_split_again_under_the_same_number_gets_the_new_chunks(
     assert changes.remove == changes.add == ((ThesisId("fake-0001"), Version(1)),)
     assert _run(database, build_id)[0]
     assert [entry[0] for entry in _entries(database, build_id)] == sorted(_chunk_texts(database))
+
+
+def test_manifest_keeps_where_the_vectors_came_from_through_later_runs(
+    database: DatabaseConfig, tmp_path: Path
+) -> None:
+    fake = FakeDspace([corpus_thesis(1)])
+    fill_chunks(database, fake, tmp_path)
+    build_id = _start(database)
+    _run(database, build_id, vectors_from="fake files of a cluster job")
+    fake.add(corpus_thesis(2))
+    fill_chunks(database, fake, tmp_path, full=True)
+    # A later run embeds a new thesis with the model in the program.
+    _run(database, build_id)
+    with connect(database, TEST_PASSWORD) as connection:
+        manifest = find_manifest(connection, build_id)
+    assert manifest is not None
+    assert manifest.vectors_from == "fake files of a cluster job"
+    assert manifest.theses == 2
+
+
+def test_dense_builder_without_an_encoder_is_refused(
+    database: DatabaseConfig, tmp_path: Path
+) -> None:
+    fill_chunks(database, FakeDspace([corpus_thesis(1)]), tmp_path)
+    build_id = _start(database)
+    builder = _builder()
+    with connect(database, TEST_PASSWORD) as connection:
+        changes = builder.find_changes(connection, build_id)
+        with pytest.raises(ValueError, match="needs an encoder"):
+            builder.build(connection, build_id, changes, None, lambda: False, Counter())

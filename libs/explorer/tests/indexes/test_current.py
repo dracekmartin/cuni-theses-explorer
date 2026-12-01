@@ -39,8 +39,8 @@ def _build(database: DatabaseConfig, tmp_path: Path, sentences: int = 4) -> int:
     with connect(database, TEST_PASSWORD) as connection:
         build_id = find_or_start_build(connection, _SPEC)
         changes = builder.find_changes(connection, build_id)
-        encoders = EncoderCache(builtin_registry(), "cpu")
-        assert builder.build(connection, build_id, changes, encoders, lambda: False, Counter())
+        encoder = EncoderCache(builtin_registry(), "cpu").get(builder.encoder)
+        assert builder.build(connection, build_id, changes, encoder, lambda: False, Counter())
     return build_id
 
 

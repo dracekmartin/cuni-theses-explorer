@@ -42,6 +42,10 @@ class Manifest(ConfigModel):
     # The encoder that embeds queries for the build has to pass `check_reference_outputs`
     # against them.
     reference_outputs: ReferenceOutputs | None = None
+    # Where vectors of the build were computed outside the program that ran it, such as
+    # a job on the cluster. Later runs keep it, and None means that a model in that program
+    # computed all of them.
+    vectors_from: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
