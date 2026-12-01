@@ -17,6 +17,7 @@ import logging
 from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 
 from psycopg import Connection, sql
 from psycopg.rows import TupleRow
@@ -41,13 +42,30 @@ class StoredChunk:
     text: str
 
 
+@dataclass(frozen=True, slots=True)
+class ChunkedVersion:
+    """The chunks of one version as one run of the chunker split it, in the order of the text.
+
+    A version that the chunker deletes and splits again gets new chunk ids and a new
+    `chunked_at` under the same number, for example after its text was locked and unlocked,
+    which leaves the content of the record and so its version as they were.
+    """
+
+    chunked_at: datetime
+    chunks: tuple[StoredChunk, ...]
+
+
 def schema_of_chunking(name: str) -> str:
     """Return the name of the PostgreSQL schema of a chunking, such as `chunks_sentences_1000`."""
     return f"chunks_{name}"
 
 
-def list_chunked_versions(connection: Connection[TupleRow], name: str) -> set[VersionKey]:
-    """Return the versions that the chunking `name` has split, those without chunks included.
+def list_chunked_versions(
+    connection: Connection[TupleRow], name: str
+) -> dict[VersionKey, datetime]:
+    """Return the versions that the chunking `name` has split, each with its `chunked_at`.
+
+    Versions without chunks are included.
 
     Raises:
         ConfigurationError: The chunking has no schema, because no run of the chunker made it.
@@ -60,28 +78,43 @@ def list_chunked_versions(connection: Connection[TupleRow], name: str) -> set[Ve
         if found is None:
             raise ConfigurationError(f"chunking {name} has no chunks, run explorer-batch chunk")
         rows = connection.execute(
-            sql.SQL("SELECT thesis_id, version FROM {}.versions").format(sql.Identifier(schema))
+            sql.SQL("SELECT thesis_id, version, chunked_at FROM {}.versions").format(
+                sql.Identifier(schema)
+            )
         ).fetchall()
-    return {(ThesisId(thesis_id), Version(version)) for thesis_id, version in rows}
+    return {
+        (ThesisId(thesis_id), Version(version)): chunked_at
+        for thesis_id, version, chunked_at in rows
+    }
 
 
-def read_chunks(
+def read_version(
     connection: Connection[TupleRow], name: str, thesis_id: ThesisId, version: Version
-) -> list[StoredChunk]:
-    """Return the chunks of one version in the chunking `name`, in the order of the text.
+) -> ChunkedVersion | None:
+    """Return one version in the chunking `name`, or None when the chunking does not hold it.
 
-    A version that the chunking does not hold gives an empty list, as a version without
-    chunks does.
+    One query reads `chunked_at` and the chunks, so both come from the same split even while
+    the chunker deletes the version or splits it again.
     """
+    schema = sql.Identifier(schema_of_chunking(name))
     with passing_failures(connection, "cannot read the chunks of a version"):
         rows = connection.execute(
             sql.SQL(
-                "SELECT id, source, text FROM {}.chunks"
-                " WHERE thesis_id = %s AND version = %s ORDER BY position"
-            ).format(sql.Identifier(schema_of_chunking(name))),
+                "SELECT v.chunked_at, c.id, c.source, c.text FROM {schema}.versions v"
+                " LEFT JOIN {schema}.chunks c"
+                " ON c.thesis_id = v.thesis_id AND c.version = v.version"
+                " WHERE v.thesis_id = %s AND v.version = %s ORDER BY c.position"
+            ).format(schema=schema),
             (thesis_id, version),
         ).fetchall()
-    return [StoredChunk(ChunkId(chunk_id), source, text) for chunk_id, source, text in rows]
+    if not rows:
+        return None
+    chunks = tuple(
+        StoredChunk(ChunkId(chunk_id), source, text)
+        for _, chunk_id, source, text in rows
+        if chunk_id is not None
+    )
+    return ChunkedVersion(rows[0][0], chunks)
 
 
 def chunk_texts(

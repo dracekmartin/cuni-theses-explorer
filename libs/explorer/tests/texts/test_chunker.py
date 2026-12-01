@@ -7,7 +7,7 @@ import pytest
 from explorer.db.connection import DatabaseConfig, connect
 from explorer.domain import BodyText, ConfigurationError, Language, ThesisId, Version
 from explorer.testing.database import TEST_PASSWORD
-from explorer.texts.chunker import chunk_texts, list_chunked_versions, read_chunks
+from explorer.texts.chunker import chunk_texts, list_chunked_versions, read_version
 from explorer.texts.chunking import ChunkingConfig
 from explorer.texts.storage import TextStorage
 
@@ -181,12 +181,22 @@ def test_chunked_versions_and_their_chunks_are_read_back(
     _chunk(database, storage, [_text(1), _text(2)])
     with connect(database, TEST_PASSWORD) as connection:
         versions = list_chunked_versions(connection, _CHUNKING.name)
-        chunks = read_chunks(connection, _CHUNKING.name, ThesisId("fake-0001"), Version(1))
-    assert versions == {(ThesisId("fake-0001"), Version(1)), (ThesisId("fake-0002"), Version(1))}
-    assert [(chunk.source, chunk.text) for chunk in chunks] == [
+        first = read_version(connection, _CHUNKING.name, ThesisId("fake-0001"), Version(1))
+        empty = read_version(connection, _CHUNKING.name, ThesisId("fake-0002"), Version(1))
+        missing = read_version(connection, _CHUNKING.name, ThesisId("fake-0003"), Version(1))
+    assert set(versions) == {
+        (ThesisId("fake-0001"), Version(1)),
+        (ThesisId("fake-0002"), Version(1)),
+    }
+    assert first is not None
+    assert first.chunked_at == versions[ThesisId("fake-0001"), Version(1)]
+    assert [(chunk.source, chunk.text) for chunk in first.chunks] == [
         ("body", _CZECH),
         ("body", _ENGLISH),
     ]
+    assert empty is not None
+    assert empty.chunks == ()
+    assert missing is None
 
 
 @pytest.mark.parametrize("name", ["never", "TEST"])
