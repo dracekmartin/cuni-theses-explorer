@@ -1,8 +1,8 @@
-"""`export_chunks` writes the input of an embedding job on the cluster.
+"""`explorer-batch embed export` calls `export_chunks`, which writes the input of an embedding job.
 
 The input is the chunks of one chunking for the theses in scope, in the shards of
-`explorer.cluster_jobs.shards`. Every shard ends with the reference texts of the encoder,
-so every shard comes back with the reference outputs of the GPU that embedded it. The
+`explorer.cluster_jobs.shards`. Every shard ends with the reference texts, so every shard
+comes back with the reference outputs of the GPU that embedded it. The
 export writes into `in.partial/` of the run folder and renames it to `in/` at the end, so
 a folder `in/` always holds a whole export.
 """

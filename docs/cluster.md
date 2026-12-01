@@ -120,3 +120,20 @@ differs, and a model that is already in the cache stays.
 
 `squeue --me -A ksiprj` lists the jobs, `sacct -j <job id>` shows the state of one, and
 `seff <job id>` shows the time and memory that a finished job used.
+
+## Embedding the chunks of an index spec
+
+Each run has a folder of its own, on the notebook in `data/explorer/cluster/<run>/`. The
+export reads the database of the notebook and writes the chunks of a dense index spec in
+the scope of the deployment into `in/` of the run folder. It needs the password of the
+database in `EXPLORER_DATABASE_PASSWORD`:
+
+```sh
+uv run explorer-batch --config config/deployment/dev.toml embed export config/index-specs/chunks-1000.bge-m3.toml data/explorer/cluster/<run>
+```
+
+`in/` holds shards of 5,000 chunks (`--shard-size` changes it), each followed by the
+reference texts, and `manifest.json` with the chunking, the snapshot of the catalog, the
+encoder and the SHA-256 of every shard. The export checks the encoder of the spec in the
+registry first, so that a mistake there does not show only on the cluster. A stopped export leaves no `in/` and
+exits with 75, and a run folder that has an `in/` already is refused.

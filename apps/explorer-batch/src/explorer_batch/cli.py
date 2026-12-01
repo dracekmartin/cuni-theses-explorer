@@ -22,6 +22,7 @@ from explorer.texts.chunking import load_chunking
 from explorer.texts.extractor import extract_texts
 from explorer.texts.storage import TextStorage
 from explorer_batch.batch import EXIT_CONFIGURATION, EXIT_LATER, batch_run
+from explorer_batch.embed import build_embed_app
 
 __all__ = ["EXIT_CONFIGURATION", "EXIT_LATER", "app", "main"]
 
@@ -167,3 +168,7 @@ def _configure_logging(config: LoggingConfig) -> None:
 def _exit(code: int, message: str) -> NoReturn:
     typer.echo(message, err=True)
     sys.exit(code)
+
+
+# At the end and not at the top: the group takes `_start_command`, defined above.
+app.add_typer(build_embed_app(_start_command), name="embed")
