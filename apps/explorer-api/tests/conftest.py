@@ -3,7 +3,7 @@
 The installed program will refuse a setup with a fake model when it starts.
 """
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 
 import pytest
@@ -13,13 +13,20 @@ from explorer.models.embedding import EncoderCache
 from explorer.registrations import builtin_registry
 from explorer.search.platform import PlatformWrapper
 from explorer.search.setups import load_setup
+from explorer.search.visibility import AccessLookup
 from explorer.testing.fake_access import FakeAccess
-from explorer.testing.fake_index import SAMPLE_CHUNKS, FakeCurrentBuilds, sample_index
+from explorer.testing.fake_index import (
+    SAMPLE_CHUNKS,
+    FakeChunk,
+    FakeCurrentBuilds,
+    FakeDenseIndex,
+)
 from explorer_api.app import create_app
 
 _SETUP = Path(__file__).parents[3] / "config" / "setups" / "bge-m3-dense.toml"
 
 type ClientFactory = Callable[[PlatformWrapper], TestClient]
+type PlatformFactory = Callable[[Sequence[FakeChunk], AccessLookup], PlatformWrapper]
 
 
 @pytest.fixture
@@ -30,11 +37,19 @@ def access() -> FakeAccess:
 
 
 @pytest.fixture
-def platform(access: FakeAccess) -> PlatformWrapper:
-    registry = builtin_registry()
-    builds = FakeCurrentBuilds({}, every_name=sample_index())
-    setup = load_setup(_SETUP, registry, builds, EncoderCache(registry, "cpu"))
-    return PlatformWrapper(setup, access)
+def platform_over() -> PlatformFactory:
+    def build(chunks: Sequence[FakeChunk], access: AccessLookup) -> PlatformWrapper:
+        registry = builtin_registry()
+        builds = FakeCurrentBuilds({}, every_name=FakeDenseIndex(chunks))
+        setup = load_setup(_SETUP, registry, builds, EncoderCache(registry, "cpu"))
+        return PlatformWrapper(setup, access)
+
+    return build
+
+
+@pytest.fixture
+def platform(platform_over: PlatformFactory, access: FakeAccess) -> PlatformWrapper:
+    return platform_over(SAMPLE_CHUNKS, access)
 
 
 @pytest.fixture

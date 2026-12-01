@@ -431,6 +431,13 @@ The package `explorer_api` holds the program `explorer-api`.
   with a general message and an error in the log, and any other exception 500 with
   a general message, which the server logs. FastAPI answers 422 to parameters outside the
   specification.
+- `logs`: every request gets an id, which the records written during it carry, the
+  traceback of a 500 that the server logs included. Each request gets one line in the
+  logger `explorer_api.requests` with the method, the route as it is defined (or
+  `unmatched`), the status and the time. A query that the search ran goes with the name of
+  the setup only to `explorer.queries`, which does not propagate its records to the root
+  logger. A refused query goes to no log. `configure_logging` writes both logs to standard
+  error, the log of queries with the time only to the minute.
 - `cli`: `explorer-api openapi` writes `apps/explorer-api/openapi.json`, and a test fails
   when the file differs from the code.
 
