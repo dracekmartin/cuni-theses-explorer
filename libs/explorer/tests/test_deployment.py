@@ -4,6 +4,7 @@ import pytest
 
 from explorer.deployment import Deployment, load_deployment, read_secrets
 from explorer.domain import ConfigurationError
+from explorer.indexes.specs import load_index_spec
 from explorer.texts.chunking import load_chunking
 
 _MARKER = "zz-marker-value-zz"
@@ -120,6 +121,10 @@ def test_configuration_of_the_repository_names_existing_files() -> None:
     assert deployment.config.files is not None
     names = [load_chunking(path).name for path in deployment.config.chunkings]
     assert names == ["sentences_1000"]
+    # The chunking of each index spec is one that `explorer-batch chunk` of the deployment fills.
+    specs = [load_index_spec(path) for path in deployment.config.index_specs]
+    assert [spec.name for spec in specs] == ["chunks-1000.bge-m3"]
+    assert {spec.params["chunking"] for spec in specs} <= set(names)
     # A tuple of texts is no path and stays as it is.
     assert deployment.config.dspace.thesis_collections[0] == "Kvalifikační práce"
 

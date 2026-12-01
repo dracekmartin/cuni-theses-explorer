@@ -90,6 +90,9 @@ class DenseBuilder:
     def __init__(self, params: DenseParams) -> None:
         self._params = params
 
+    def load_models(self, encoders: EncoderCache) -> None:
+        encoders.get(self._params.encoder.spec)
+
     def find_changes(self, connection: Connection[TupleRow], build_id: int) -> IndexChanges:
         snapshot = find_latest_snapshot(connection)
         chunked = list_chunked_versions(connection, self._params.chunking)

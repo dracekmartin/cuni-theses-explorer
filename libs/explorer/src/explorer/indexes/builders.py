@@ -42,6 +42,20 @@ class IndexBuilder(Protocol):
     the caller runs one at a time, as the lock of a batch command does.
     """
 
+    def load_models(self, encoders: EncoderCache) -> None:
+        """Create the encoders that `build` uses, which loads their models and checks them.
+
+        A program calls it before its run starts, so that a model whose reference outputs
+        differ stops the program before it changes anything. A builder without a model does
+        nothing.
+
+        Raises:
+            ConfigurationError: An encoder of the spec is unknown, has wrong parameters or
+                fails its reference outputs.
+            Unavailable: The model of an encoder cannot be loaded.
+        """
+        ...
+
     def find_changes(self, connection: Connection[TupleRow], build_id: int) -> IndexChanges:
         """Return the versions whose chunks the build lacks and those whose chunks are gone.
 

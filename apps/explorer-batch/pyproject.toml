@@ -12,7 +12,7 @@ dependencies = [
 explorer-batch = "explorer_batch.cli:main"
 
 [project.optional-dependencies]
-local-models = ["explorer-models-local"]
+local-models = ["explorer-models-local[cpu]"]
 # torch for CUDA 12.6, for a job on a GPU of the faculty cluster.
 cu126 = ["explorer-models-local[cu126]"]
 

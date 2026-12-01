@@ -17,6 +17,11 @@ from explorer.db.migrations import migrate
 from explorer.deployment import Deployment, LoggingConfig, load_deployment
 from explorer.domain import ConfigurationError, Unavailable
 from explorer.harvest.dspace import DspaceClient
+from explorer.indexes.builders import INDEX_BUILDER
+from explorer.indexes.builds import find_or_start_build
+from explorer.indexes.specs import load_index_spec
+from explorer.models.embedding import EncoderCache
+from explorer.registrations import builtin_registry
 from explorer.texts.chunker import chunk_texts
 from explorer.texts.chunking import load_chunking
 from explorer.texts.extractor import extract_texts
@@ -28,8 +33,16 @@ __all__ = ["EXIT_CONFIGURATION", "EXIT_LATER", "app", "main"]
 
 # A pretty traceback lists local variables, among them secrets and texts of theses.
 app = typer.Typer(no_args_is_help=True, add_completion=False, pretty_exceptions_enable=False)
-db_app = typer.Typer(no_args_is_help=True, help="The database of the catalog and the indexes.")
+db_app = typer.Typer(
+    no_args_is_help=True,
+    pretty_exceptions_enable=False,
+    help="The database of the catalog and the indexes.",
+)
 app.add_typer(db_app, name="db")
+index_app = typer.Typer(
+    no_args_is_help=True, pretty_exceptions_enable=False, help="The builds of the index specs."
+)
+app.add_typer(index_app, name="index")
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,6 +145,37 @@ def chunk(ctx: typer.Context) -> None:
             chunk_texts(run.connection, chunking, storage, texts, run.stop.is_set, run.counts)
             for chunking in chunkings
         )
+
+
+@index_app.command("build")
+def index_build(ctx: typer.Context) -> None:
+    """Bring the builds of the index specs of the deployment in step with their chunks.
+
+    A stopped run leaves the rest of the current spec and the specs after it to the next run.
+    """
+    deployment = _start_command(ctx)
+    specs = [load_index_spec(path) for path in deployment.config.index_specs]
+    if not specs:
+        raise ConfigurationError("the deployment names no index spec in index_specs")
+    registry = builtin_registry()
+    builders = [
+        registry.get(INDEX_BUILDER, spec.builder).load().create(spec.params, f"index {spec.name}")
+        for spec in specs
+    ]
+    encoders = EncoderCache(registry, deployment.config.models.device)
+    for builder in builders:
+        builder.load_models(encoders)
+    with batch_run(deployment, "index build") as run:
+        for spec, builder in zip(specs, builders, strict=True):
+            if run.stop.is_set():
+                run.finished = False
+                return
+            build_id = find_or_start_build(run.connection, spec)
+            changes = builder.find_changes(run.connection, build_id)
+            stopping = run.stop.is_set
+            if not builder.build(run.connection, build_id, changes, encoders, stopping, run.counts):
+                run.finished = False
+                return
 
 
 def main() -> None:

@@ -740,7 +740,9 @@ The cache of embeddings by the hash of a text and reading the manifests again wh
 API runs are later extensions, which the first version leaves out (chapter 1, scope of the
 first version).
 
-In the code, `IndexBuilder` in `explorer.indexes.builders` has the methods `find_changes`
+`explorer-batch index build` runs the builder of each index spec that the deployment
+configuration names in `index_specs`, all in one run of a batch command. In the code,
+`IndexBuilder` in `explorer.indexes.builders` has the methods `find_changes`
 and `build`, and the registry knows builders by the kind `INDEX_BUILDER`. A builder reads
 the changes from the chunks of its chunking, which the chunker keeps in step with the
 catalog in its own runs. The manifest records the newest snapshot of the catalog when the

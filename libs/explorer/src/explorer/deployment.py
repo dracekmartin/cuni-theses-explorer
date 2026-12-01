@@ -50,6 +50,9 @@ class DeploymentConfig(ConfigModel):
     files: Path | None = None
     # The files of the chunkings that `explorer-batch chunk` fills.
     chunkings: tuple[Path, ...] = ()
+    # The files of the index specs whose builds `explorer-batch index build` starts and
+    # keeps in step with their chunks.
+    index_specs: tuple[Path, ...] = ()
     models: ModelsConfig = ModelsConfig()
 
 

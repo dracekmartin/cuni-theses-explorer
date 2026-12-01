@@ -52,6 +52,7 @@ def test_wrong_call_exits_with_2(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_help_of_a_command_needs_no_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _run(monkeypatch, "db", "migrate", "--help") == 0
     assert _run(monkeypatch, "sync", "--help") == 0
+    assert _run(monkeypatch, "index", "build", "--help") == 0
 
 
 def test_full_sync_with_from_is_a_wrong_call(monkeypatch: pytest.MonkeyPatch) -> None:
