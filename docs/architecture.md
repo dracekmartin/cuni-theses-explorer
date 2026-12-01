@@ -52,6 +52,28 @@ Constraints:
   so batch jobs there run the same images under Podman or Apptainer
   ([0005](decisions/0005-batch-jobs-on-the-faculty-cluster.md)).
 
+### Scope of the first version
+
+The rest of this document describes the target design. The first version, the critical
+path of the thesis, leaves out the parts below. They come later, as extensions, and the
+sections that describe them say so:
+
+- metadata chunks (the title, the keywords and the abstract, one language each). Only with
+  them does search find theses without public text, about 580 of evaluation set v1
+  (section 4.2, Texts and chunks)
+- the DSpace searcher, lexical search (BM25), fusion and the reranker (section 4.1, Step
+  tree)
+- filters, the cache of results and passage selection on request (section 4.1, Searcher
+  and platform wrapper, and section 7.3)
+- cleaning of abstracts and own text extraction from PDF (section 4.2, Texts and chunks)
+- the defence status from the grade, joined variants of supervisors, twin groups and
+  errata (section 4.2, Catalog and synchronization)
+- the cache of embeddings by the hash of a text (section 4.2, Index builds), the model
+  server and database roles that let only the writer of a schema write it (chapter 3)
+- the login and the limits of requests (section 7.6)
+- reading the manifests of index builds again while the API runs (section 4.2, Index
+  builds)
+
 ## 2. Context
 
 ![System context](diagrams/context.svg)
@@ -127,6 +149,10 @@ Cached overviews and explanations record the versions of the theses they cite. T
 drops an entry when one of those theses changed, was withdrawn or lost its public text,
 both when it reads the entry and in a periodic cleanup, so the cache keeps a single
 writer.
+
+In the first version all programs connect as one database user, and only the code keeps
+each schema to its writer. Database roles that enforce the rule and the model server are
+later extensions (chapter 1, scope of the first version).
 
 ### Code packages
 
@@ -230,6 +256,9 @@ Only maintainers may choose a setup other than the default one or ask for a trac
 parameters sit behind a login, together with the other protection of the API
 (section 7).
 
+Filters, the cache of results, passage selection and the login are later extensions,
+which the first version leaves out (chapter 1, scope of the first version).
+
 The query safety check runs before every searcher, and a setup cannot switch it off. The
 main protection against collecting problematic content is in the overview, which would
 otherwise put such content together into one answer (section 4.3).
@@ -286,6 +315,10 @@ reranking: bge-reranker-v2-m3, rescores the top 50
 └─ passage selection: 2 nearest chunks per thesis
    └─ dspace: the search of DSpace
 ```
+
+In the first version the tree has only the dense source over body chunks and the
+aggregation by the best chunk. The DSpace searcher, lexical search, fusion and the reranker
+are later extensions (chapter 1, scope of the first version).
 
 #### Setups and registry
 
@@ -615,6 +648,10 @@ The catalog also records:
   command exits with 75. PostgreSQL drops the lock when the process dies, and the next run
   closes such a run as interrupted.
 
+The first version takes the defence status only from the field `uk.thesis.defenceStatus`
+and records no supervisors, twin groups or errata. These are later extensions (chapter 1,
+scope of the first version).
+
 #### Texts and chunks
 
 - The text of a thesis is by default the text file that DSpace makes from the PDF. It
@@ -638,6 +675,10 @@ The catalog also records:
   The chunker deletes the chunks of withdrawn and older versions, and the body chunks of
   texts that are no longer public. Until each build over the chunking has caught up, the
   visibility guard hides its entries of those chunks.
+
+The first version reads only the text files of DSpace and makes only body chunks. Own
+extraction from PDF, the cleaning of abstracts and metadata chunks are later extensions
+(chapter 1, scope of the first version).
 
 The stored texts are the record of text extraction. The file storage holds one compressed
 file for each text that the catalog lists, named by the id and the version of the thesis.
@@ -694,6 +735,10 @@ Every builder keeps the same contract:
   the manifests again every few minutes, so an update of a build changes the fingerprint
   of every setup that uses it without a restart, and a cached result never outlives the
   index it came from.
+
+The cache of embeddings by the hash of a text and reading the manifests again while the
+API runs are later extensions, which the first version leaves out (chapter 1, scope of the
+first version).
 
 In the code, `IndexBuilder` in `explorer.indexes.builders` has the methods `find_changes`
 and `build`, and the registry knows builders by the kind `INDEX_BUILDER`. A builder reads
@@ -1163,6 +1208,9 @@ build changes the fingerprints of its setups without a restart of the API (secti
 The API is the only writer of the schema `cache`. It drops overviews and explanations both
 when it reads them and in a periodic cleanup (chapter 3).
 
+The first version has no cache of search results and no cache of embeddings of chunks.
+Both are later extensions (chapter 1, scope of the first version).
+
 ### 7.4 Visibility
 
 What DSpace does not publish, the system neither finds nor shows (goal 3 in chapter 1).
@@ -1213,6 +1261,9 @@ requests.
 - An optional API key allows a larger volume. The endpoints for maintainers and operators
   (the list and the choice of setups, the trace, the maintainer pages, the state of
   synchronization) sit behind a login.
+- The first version has no login, no API key and no limits of requests by IP address or
+  for expensive endpoints. These are later extensions (chapter 1, scope of the first
+  version).
 - The version of the API is in its path (`/v1`), and an OpenAPI specification describes
   it, so that a change does not break clients.
 - Logs of queries keep only the text of the query, the time and the setup, without the IP
