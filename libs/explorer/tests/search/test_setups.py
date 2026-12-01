@@ -1,4 +1,5 @@
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import cast
 
@@ -9,12 +10,14 @@ from hypothesis import strategies as st
 from explorer.config import ConfigModel
 from explorer.domain import ConfigurationError, Language
 from explorer.indexes.builds import IndexBuild
-from explorer.models.embedding import EncoderCache
+from explorer.models.embedding import EMBEDDING, EncoderCache
 from explorer.models.reference import ReferenceOutputs, compute_reference_outputs
 from explorer.registrations import builtin_registry
 from explorer.registry import Factory, Registry
+from explorer.search import aggregate, dense
 from explorer.search.analysis import QueryAnalyzer
 from explorer.search.setups import LoadedSetup, compute_fingerprint, load_setup
+from explorer.search.steps import STEP
 from explorer.testing import fake_encoder
 from explorer.testing.fake_index import (
     FAKE_ENCODER,
@@ -24,6 +27,7 @@ from explorer.testing.fake_index import (
     FakeDenseIndex,
     sample_index,
 )
+from explorer.texts import languages
 from explorer.texts.languages import LANGUAGE
 
 _REGISTRY = builtin_registry()
@@ -104,6 +108,42 @@ def test_setups_that_differ_only_in_the_detector_differ_in_fingerprint(tmp_path:
     assert simplemma.fingerprint != other.fingerprint
     analyzed = QueryAnalyzer(other.encoders, other.language_detector).analyze("energie", None)
     assert analyzed.language is Language.EN
+
+
+def test_fake_encoder_of_an_index_is_a_fake_part(tmp_path: Path) -> None:
+    assert _load(_write(tmp_path, "test")).fake_parts == {FAKE_ENCODER.name}
+
+
+def test_setup_of_parts_that_are_not_fake_has_no_fake_parts(tmp_path: Path) -> None:
+    # The fake encoder registered as a real model, as an adapter of a model would be.
+    registry = Registry()
+    registry.add(EMBEDDING, FAKE_ENCODER.name, replace(fake_encoder.FACTORY, fake=False))
+    registry.add(STEP, "source.dense.v1", dense.FACTORY)
+    registry.add(STEP, "aggregate.best.v1", aggregate.FACTORY)
+    registry.add(LANGUAGE, "language.simplemma.v1", languages.FACTORY)
+    assert _load(_write(tmp_path, "test"), registry=registry).fake_parts == frozenset()
+
+
+def test_fake_step_and_fake_detector_are_fake_parts(tmp_path: Path) -> None:
+    registry = builtin_registry()
+    english = Factory(
+        params_model=_NoParams,
+        build=lambda _params: _AlwaysEnglish(),
+        contract_params=_NoParams(),
+        fake=True,
+    )
+    registry.add(LANGUAGE, "language.fake-english.v1", english)
+    registry.add(STEP, "aggregate.fake-best.v1", replace(aggregate.FACTORY, fake=True))
+    path = _write(tmp_path, "test", detector="language.fake-english.v1")
+    path.write_text(
+        path.read_text(encoding="utf-8").replace("aggregate.best.v1", "aggregate.fake-best.v1"),
+        encoding="utf-8",
+    )
+    assert _load(path, registry=registry).fake_parts == {
+        FAKE_ENCODER.name,
+        "language.fake-english.v1",
+        "aggregate.fake-best.v1",
+    }
 
 
 def test_setup_gets_the_encoder_of_its_index(tmp_path: Path) -> None:

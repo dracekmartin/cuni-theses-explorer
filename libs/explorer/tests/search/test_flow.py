@@ -18,26 +18,11 @@ from explorer.search.analysis import QueryAnalyzer
 from explorer.search.platform import PlatformWrapper
 from explorer.search.setups import load_setup
 from explorer.search.visibility import build_access_lookup
-from explorer.testing.corpus import CORPUS_INDEX, SyntheticCorpus
+from explorer.testing.corpus import SyntheticCorpus
+from explorer.testing.corpus_setup import write_corpus_setup
 from explorer.testing.database import TEST_PASSWORD
 
 pytestmark = pytest.mark.db
-
-_SETUP = f"""
-name = "flow"
-output = "theses"
-
-[steps.chunks]
-type = "source.dense.v1"
-index = "{CORPUS_INDEX.name}"
-
-[steps.theses]
-type = "aggregate.best.v1"
-input = "chunks"
-
-[query_language]
-type = "language.simplemma.v1"
-"""
 
 
 @pytest.fixture
@@ -54,8 +39,7 @@ def pool(corpus: SyntheticCorpus) -> Iterator[ConnectionPool[Connection[TupleRow
 
 
 def _platform(pool: ConnectionPool[Connection[TupleRow]], folder: Path) -> PlatformWrapper:
-    path = folder / "flow.toml"
-    path.write_text(_SETUP, encoding="utf-8")
+    path = write_corpus_setup(folder)
     registry = builtin_registry()
     builds = CurrentBuilds(pool, registry, exact=True)
     setup = load_setup(path, registry, builds, EncoderCache(registry, "cpu"))

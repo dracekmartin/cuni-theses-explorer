@@ -5,11 +5,11 @@ from datetime import timedelta
 import pytest
 
 from explorer.catalog.access import current_access
-from explorer.catalog.cards import Card, build_card, find_cards
+from explorer.catalog.cards import Card, build_card, build_card_lookup, find_cards
 from explorer.catalog.runs import Outcome, finish_run, start_run
 from explorer.catalog.sync import synchronize
-from explorer.db.connection import DatabaseConfig, connect
-from explorer.domain import AccessStatus, ThesisId
+from explorer.db.connection import DatabaseConfig, connect, open_pool
+from explorer.domain import AccessStatus, ThesisId, Unavailable
 from explorer.harvest.dspace import DspaceClient
 from explorer.testing.database import TEST_PASSWORD
 from explorer.testing.fake_dspace import START, FakeDspace, fake_thesis
@@ -117,3 +117,17 @@ def test_unknown_thesis_is_missing_and_a_withdrawn_one_keeps_its_card(
     assert withdrawn.status is AccessStatus.WITHDRAWN
     cards = _cards(database, "fake-0001", "fake-0002", "fake-0099")
     assert sorted(cards) == [ThesisId("fake-0001"), ThesisId("fake-0002")]
+
+
+@pytest.mark.db
+def test_lookup_reads_cards_through_the_pool_and_a_closed_pool_is_unavailable(
+    database: DatabaseConfig,
+) -> None:
+    _sync(database, FakeDspace([fake_thesis(1), fake_thesis(2)]))
+    with open_pool(database, TEST_PASSWORD) as pool:
+        look_up = build_card_lookup(pool)
+        cards = look_up([ThesisId("fake-0002"), ThesisId("fake-0099")])
+    assert list(cards) == [ThesisId("fake-0002")]
+    assert cards[ThesisId("fake-0002")].title == "Syntetická práce číslo 2"
+    with pytest.raises(Unavailable, match="cannot read the cards of theses"):
+        look_up([ThesisId("fake-0001")])

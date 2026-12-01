@@ -19,7 +19,7 @@ from fastapi import FastAPI, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from explorer.catalog.cards import Card
+from explorer.catalog.cards import Card, CardLookup
 from explorer.domain import (
     ConfigurationError,
     InvalidRequest,
@@ -40,12 +40,6 @@ DEFAULT_LIMIT = 20
 # The codes of `Language`, which a test compares with it. With `Language` itself, FastAPI
 # would put its docstring, written for programmers, into the specification.
 UiLanguage = Literal["cs", "sk", "en"]
-
-type CardLookup = Callable[[Collection[ThesisId]], Mapping[ThesisId, Card]]
-"""Returns the card of the current version of each thesis id it gets.
-
-A thesis that the catalog does not know is missing from the result.
-"""
 
 
 class ThesisHit(BaseModel):

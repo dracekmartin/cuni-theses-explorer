@@ -472,7 +472,8 @@ The package `explorer.search` holds the search core. Its modules on the critical
   (section 7.8). The fingerprint is the first 16 hexadecimal digits of SHA-256 over the
   settings of the searcher and of the detector with their defaults and the id and revision
   of each index build. The name of the setup stays out, so a renamed setup keeps its
-  fingerprint.
+  fingerprint. A loaded setup names the parts that the registry marks as fake, such as the
+  fake encoder, so the program `explorer-api` can refuse to serve it.
 - `builds`: the interfaces of the index builds that the search reads.
   `explorer.indexes.current` and `explorer.indexes.dense` implement them over PostgreSQL,
   and `explorer.testing.fake_index` in memory, so a search runs in a test without
@@ -623,7 +624,8 @@ status of each thesis.
 `explorer.catalog.cards` defines the card of a thesis, the fields that a result shows: title
 with its language, authors, year, faculty, type of thesis and defence status.
 Synchronization stores the card of a record with every version, and `find_cards` reads it
-from the current version of each thesis.
+from the current version of each thesis. `build_card_lookup` does the same for the API with
+a connection of the pool for each search.
 
 The scope of processing is a list of ids of theses, named by `scope` in the deployment
 configuration. The catalog holds every thesis. Text extraction, the chunker and the index

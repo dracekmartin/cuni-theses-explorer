@@ -6,13 +6,14 @@ link to DSpace is not among them: the address of DSpace is in the configuration 
 `explorer.harvest`, which the catalog does not import.
 """
 
-from collections.abc import Collection
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 
 from psycopg import Connection
 from psycopg.rows import TupleRow
+from psycopg_pool import ConnectionPool
 
-from explorer.db.connection import passing_failures
+from explorer.db.connection import borrow_connection, passing_failures
 from explorer.domain import ThesisId, ThesisRecord, shorten_language
 
 
@@ -87,6 +88,28 @@ def find_cards(
             defence_status,
         ) in rows
     }
+
+
+type CardLookup = Callable[[Collection[ThesisId]], Mapping[ThesisId, Card]]
+"""Returns the card of the current version of each thesis id it gets.
+
+A thesis that the catalog does not know is missing from the result.
+"""
+
+
+def build_card_lookup(pool: ConnectionPool[Connection[TupleRow]]) -> CardLookup:
+    """Return a `CardLookup` that calls `find_cards` with a connection of `pool` per call.
+
+    Each call borrows a connection, so threads of the API can read cards at once. The lookup
+    raises what `borrow_connection` raises, such as `Unavailable` for a lost connection or
+    a pool without a free connection in time.
+    """
+
+    def look_up(thesis_ids: Collection[ThesisId]) -> Mapping[ThesisId, Card]:
+        with borrow_connection(pool, "cannot read the cards of theses") as connection:
+            return find_cards(connection, thesis_ids)
+
+    return look_up
 
 
 def _find_in_language(record: ThesisRecord, field: str, language: str) -> str | None:

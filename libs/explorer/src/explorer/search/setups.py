@@ -9,19 +9,20 @@ fingerprint, and a renamed setup keeps the old one.
 
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
 from explorer.config import load_toml
 from explorer.domain import ConfigurationError
 from explorer.indexes.builds import IndexBuild
-from explorer.models.embedding import EmbeddingProvider, EncoderCache
+from explorer.models.embedding import EMBEDDING, EmbeddingProvider, EncoderCache
 from explorer.models.reference import check_reference_outputs
 from explorer.registry import Registry
 from explorer.search.builds import CurrentBuilds
 from explorer.search.pipeline import PipelineSearcher, SetupFile
 from explorer.search.searcher import Searcher
+from explorer.search.steps import STEP
 from explorer.texts.languages import LANGUAGE, LanguageDetector
 
 
@@ -35,6 +36,10 @@ class LoadedSetup:
     encoders: Mapping[str, EmbeddingProvider]
     language_detector: LanguageDetector
     fingerprint: str
+    # The names of the parts that the registry marks as fake, such as `embed.fake-hash.v1`:
+    # steps, the detector and the encoders of the indexes. With them the program
+    # `explorer-api` can refuse to serve a setup with a fake model.
+    fake_parts: frozenset[str]
 
 
 def load_setup(
@@ -48,7 +53,8 @@ def load_setup(
     reaches the fingerprint when the setup loads again. `encoders` creates each
     encoder once, so setups whose indexes name the same encoder with the same parameters
     share one instance. The encoder of each index has to give the reference outputs of its
-    build, so a query is never embedded by another model than the chunks.
+    build, so a query is never embedded by another model than the chunks. `fake_parts` of
+    the result names the parts that the registry marks as fake.
 
     Raises:
         ConfigurationError: The file cannot be read or does not fit `SetupFile`, its `name`
@@ -80,7 +86,9 @@ def load_setup(
     }
     used = {name: index.index_build for name, index in searcher.indexes.items()}
     fingerprint = compute_fingerprint(settings, used)
-    return LoadedSetup(setup.name, searcher, built, detector, fingerprint)
+    encoder_names = {index.encoder.name for index in searcher.indexes.values()}
+    fake_parts = _find_fake_parts(registry, setup, encoder_names)
+    return LoadedSetup(setup.name, searcher, built, detector, fingerprint, fake_parts)
 
 
 def compute_fingerprint(settings: Mapping[str, object], builds: Mapping[str, IndexBuild]) -> str:
@@ -101,3 +109,13 @@ def compute_fingerprint(settings: Mapping[str, object], builds: Mapping[str, Ind
     }
     text = json.dumps(content, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def _find_fake_parts(
+    registry: Registry, setup: SetupFile, encoder_names: Iterable[str]
+) -> frozenset[str]:
+    fakes = {table.type for table in setup.steps if registry.get(STEP, table.type).fake}
+    if registry.get(LANGUAGE, setup.query_language.type).fake:
+        fakes.add(setup.query_language.type)
+    fakes.update(name for name in encoder_names if registry.get(EMBEDDING, name).fake)
+    return frozenset(fakes)
