@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from psycopg import Connection
 from psycopg.rows import TupleRow
 from psycopg.types.json import Jsonb
-from pydantic import AwareDatetime
+from pydantic import AwareDatetime, Field
 
 from explorer.config import ConfigModel, validate
 from explorer.db.connection import passing_failures
@@ -24,9 +24,15 @@ from explorer.models.reference import ReferenceOutputs
 class Manifest(ConfigModel):
     """What the last finished run of a build covered, as JSON in `indexes.builds.manifest`."""
 
-    # The id of the newest snapshot of the catalog when the run started.
+    # 1 after the first finished run, then one more after each finished run that found the
+    # entries changed since the last manifest, also by a run that stopped or died before it.
+    # A run changes the entries before it saves the next revision, so the same revision
+    # means the same entries only while no run of the builder works on the build.
+    revision: int = Field(ge=1)
+    # The id of the newest snapshot of the catalog when the run started. The chunks of the
+    # build can lag behind it, because the chunker follows the catalog in its own runs.
     snapshot: int
-    # The numbers of chunks and of theses in the build after the run.
+    # The numbers of chunks and of theses with an entry in the build after the run.
     chunks: int
     theses: int
     # The name of the computer that ran the build.
@@ -40,13 +46,14 @@ class Manifest(ConfigModel):
 
 @dataclass(frozen=True, slots=True)
 class IndexBuild:
-    """A build that search reads, by its id and the snapshot of its last finished run.
+    """A build that search reads, by its id and the revision of its entries.
 
-    The fingerprint of a setup records both, so a run over a newer snapshot changes it.
+    A fingerprint of a setup that records both changes with every finished run that changes
+    the entries of the build.
     """
 
     build_id: int
-    snapshot: int
+    revision: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,7 +66,7 @@ class CurrentBuild:
 
     @property
     def index_build(self) -> IndexBuild:
-        return IndexBuild(self.build_id, self.manifest.snapshot)
+        return IndexBuild(self.build_id, self.manifest.revision)
 
 
 def schema_of_build(build_id: int) -> str:
@@ -115,6 +122,17 @@ def save_manifest(connection: Connection[TupleRow], build_id: int, manifest: Man
         ).rowcount
     if saved == 0:
         raise ValueError(f"no index build has the id {build_id}")
+
+
+def find_manifest(connection: Connection[TupleRow], build_id: int) -> Manifest | None:
+    """Return the manifest of a build, or None before its first finished run or for no build."""
+    with passing_failures(connection, "cannot read the manifest of an index build"):
+        row = connection.execute(
+            "SELECT manifest FROM indexes.builds WHERE id = %s", (build_id,)
+        ).fetchone()
+    if row is None or row[0] is None:
+        return None
+    return validate(Manifest, row[0], f"the manifest of index build {build_id}")
 
 
 def find_current_build(connection: Connection[TupleRow], name: str) -> CurrentBuild | None:

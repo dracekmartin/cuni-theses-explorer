@@ -325,7 +325,7 @@ input = "reranked"
   run with a results file that holds the fingerprint for each of them, and scores them
   with `eval/score.py`.
 - The fingerprint is a hash of the normalized setup and the ids of its index builds, each
-  with the snapshot it covers. The results files of TREC runs and the caches of results
+  with the revision of its entries. The results files of TREC runs and the caches of results
   and overviews record it.
 - A setup with a reported result is never edited. A change makes a new file, as with
   versions of the evaluation set.
@@ -638,14 +638,19 @@ An index spec says what an index is built from: a chunking and an encoder (model
 revision, prompt, dimension) or an analyzer. It names its builder by its name in the
 registry. An index build is one built instance in its
 own schema `index_<build>`, with a manifest: the spec, the model and its revision, the
-snapshot the build covers, counts, and where and when it was built.
+revision of the entries, the snapshot of the catalog, counts, and where and when it was
+built.
 
 An index spec is a file in `config/index-specs/`, such as `chunks-1000.bge-m3.toml`, with
 its name, its builder and the parameters of the builder. The table `indexes.builds` lists
 the builds of every spec, and `explorer.indexes.builds` reads and writes it. The row of
 a build holds its manifest: the spec that the build started with, whose encoder pins the
 model and its revision by its registered name, and from the last finished run the
-snapshot, the numbers of chunks and theses, the computer and the time. The manifest of
+revision of the entries, the snapshot, the numbers of chunks and theses, the computer and
+the time. The revision is 1 after the first finished run and grows by one with each
+finished run that changed the entries. A run changes the entries before it saves the next
+revision, so the same revision of a build means the same entries only while no run of the
+builder works on it. The manifest of
 a dense build also keeps the reference outputs of its encoder (section 7.8). A spec whose
 builder or parameters change needs a new name. The current build of a spec is its newest
 build with a finished run, so a new build replaces the old one only after its first run.
@@ -661,7 +666,7 @@ Every builder keeps the same contract:
 - Cached embeddings are keyed by a hash of the text, the chunking and the encoder (model,
   revision, prompt, dimension). A changed text, chunking or encoder never reuses old
   vectors.
-- The manifest records the snapshot the build covers. The setup loader in the API reads
+- The manifest records the revision of the entries. The setup loader in the API reads
   the manifests again every few minutes, so an update of a build changes the fingerprint
   of every setup that uses it without a restart, and a cached result never outlives the
   index it came from.
@@ -670,7 +675,15 @@ In the code, `IndexBuilder` in `explorer.indexes.builders` has the methods `find
 and `build`, and the registry knows builders by the kind `INDEX_BUILDER`. A builder reads
 the changes from the chunks of its chunking, which the chunker keeps in step with the
 catalog in its own runs. The manifest records the newest snapshot of the catalog when the
-run started, and the chunks can lag behind it.
+run started, and the chunks can lag behind it, so the fingerprint of a setup records the
+revision and not the snapshot. The first builder, `index.dense.v1`, keeps one vector per
+chunk as `halfvec` under an HNSW index for cosine distance. It writes chunks in batches,
+each in one transaction, and the size of the next batch follows the time of the last one,
+so that a batch takes about five seconds. A stopped run leaves the versions it has not
+finished to the next run, and a version that the chunker split again since the last run
+is removed and added again. Every run checks the encoder against the reference outputs
+that it gave when the build started, so one build never mixes the vectors of two encoders
+that `check_reference_outputs` tells apart.
 
 Where builds run:
 
@@ -860,7 +873,7 @@ drawn.
 - A full build, for example for a new index spec, runs as a cluster job instead of steps 3
   and 4, and the batch tools import its result (section 4.2).
 - The setup loader reads the manifests again every few minutes (step 5). The fingerprints
-  of the setups then change without a restart, and cached results of the old snapshot no
+  of the setups then change without a restart, and cached results of the old revision no
   longer match.
 - The thesis reaches the topic map only with the next map build.
 
@@ -1066,8 +1079,8 @@ never serves a result whose sources changed.
 | --- | --- | --- |
 | version of a thesis | the metadata and files of a record as the harvester saw them | the catalog, every chunk and index entry (section 4.2) |
 | snapshot | the state of the catalog after one finished harvest | the catalog, the manifests of index builds, map versions |
-| manifest of an index build | the index spec, the model and its revision, the snapshot the build covers, counts, where and when it was built | the table `indexes.builds` |
-| fingerprint | a setup with its index builds and their snapshots, or the configuration of the overview or of explanations | the results files of TREC runs, the keys of the caches of results, overviews and explanations |
+| manifest of an index build | the index spec, the model and its revision, the revision of the entries, the snapshot of the catalog when the last run started, counts, where and when it was built | the table `indexes.builds` |
+| fingerprint | a setup with its index builds and the revisions of their entries, or the configuration of the overview or of explanations | the results files of TREC runs, the keys of the caches of results, overviews and explanations |
 | version of the evaluation set | the corpus, the queries and the judgments | `eval/`, frozen once a result was reported against it. `eval/README.md` names the parts that stay open, such as the dev part of v2 |
 
 The setup loader reads the manifests again every few minutes, so an update of an index
@@ -1315,7 +1328,7 @@ These are working names, the final naming is still open.
 | Step | one node of that tree: candidate source, fusion, aggregation, passage selection, reranking, filter or router |
 | Branch | the part of a step tree that feeds one input of a fusion |
 | Candidate | a chunk or a thesis passed between steps, with its score and rank in each branch, its language and the branches that could see it |
-| Fingerprint | a hash of a normalized configuration. For a setup it includes the ids of its index builds with the snapshots they cover. Overviews and explanations have fingerprints of their own configurations. Every result records the fingerprints it depends on |
+| Fingerprint | a hash of a normalized configuration. For a setup it includes the ids of its index builds with the revisions of their entries. Overviews and explanations have fingerprints of their own configurations. Every result records the fingerprints it depends on |
 | Search strategy | the term of the assignment and of earlier documents for how ranking sources combine. Here it is the step tree of a setup |
 | Query analyzer | turns the query text into a query with language and its confidence, lemmas and embeddings |
 | Platform wrapper | the part of the core that runs around every searcher: query safety check, query analysis, filters, visibility guard, chunks on request, trace, result cache |

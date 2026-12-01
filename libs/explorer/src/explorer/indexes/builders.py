@@ -38,7 +38,8 @@ class IndexBuilder(Protocol):
 
     A builder writes in batches, each in one transaction, and a batch can end inside
     a version. A run can stop between two batches, and the next run continues from the
-    changes that are left.
+    changes that are left. Two runs of one build at once would write the same entries, so
+    the caller runs one at a time, as the lock of a batch command does.
     """
 
     def find_changes(self, connection: Connection[TupleRow], build_id: int) -> IndexChanges:

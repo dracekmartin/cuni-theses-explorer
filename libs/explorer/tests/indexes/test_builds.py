@@ -29,10 +29,11 @@ _SPEC = IndexSpec.model_validate(
 )
 
 
-def _manifest(snapshot: int) -> Manifest:
+def _manifest(revision: int) -> Manifest:
     encoder = fake_encoder.FACTORY.create({"dimension": 16}, "test")
     return Manifest(
-        snapshot=snapshot,
+        revision=revision,
+        snapshot=revision,
         chunks=3,
         theses=2,
         host="fake-host",
