@@ -17,6 +17,7 @@ from explorer.domain import ConfigurationError, Unavailable
 from explorer.search.platform import PlatformWrapper
 from explorer.stopping import EXIT_CONFIGURATION, EXIT_LATER, StopFlag, stop_on_signals
 from explorer_eval.comparison import Comparison, compare_results, score_results
+from explorer_eval.golden import GOLDEN, refresh_golden_runs
 from explorer_eval.platforms import open_platform
 from explorer_eval.runs import RunFiles, evaluate_setup, read_queries
 from explorer_eval.verdicts import (
@@ -49,6 +50,8 @@ def create_app(open_setup: PlatformOpener, root: Path) -> typer.Typer:
     app = typer.Typer(no_args_is_help=True, add_completion=False, pretty_exceptions_enable=False)
     setups_app = typer.Typer(no_args_is_help=True, help="Regressions of setups and their verdicts.")
     app.add_typer(setups_app, name="setups")
+    golden_app = typer.Typer(no_args_is_help=True, help="Golden runs over the synthetic corpus.")
+    app.add_typer(golden_app, name="golden")
 
     @app.callback()
     def start(
@@ -160,6 +163,24 @@ def create_app(open_setup: PlatformOpener, root: Path) -> typer.Typer:
             raise typer.Exit(1)
         checked = len(list_verdict_files(root))
         typer.echo(f"{checked} verdicts passed and match their setups")
+
+    @golden_app.command("refresh")
+    def refresh() -> None:
+        """Build the golden run of every setup again and store each one that may replace its own.
+
+        The synthetic corpus goes into a new database of test-db, which has to run. The command
+        exits with 1 when the ranking of a setup changed while its steps kept their versioned
+        names, and keeps the stored run of that setup. A change of the ranking that no step
+        causes is accepted only by deleting both stored files of the setup in the same commit,
+        so that the diff shows it.
+        """
+        _check_root(root)
+        refusals = refresh_golden_runs(root)
+        for refusal in refusals:
+            typer.echo(refusal, err=True)
+        if refusals:
+            raise typer.Exit(1)
+        typer.echo(f"wrote the golden runs to {root / GOLDEN}")
 
     return app
 

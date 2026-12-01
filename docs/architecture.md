@@ -1088,6 +1088,20 @@ a database, from the files and the encoders in the verdict. It fails when a verd
 names another setup than its file or no longer matches, and it cannot see a new build with
 another model while the files stay the same.
 
+`explorer_eval.golden` keeps the golden runs of
+[0021](decisions/0021-models-live-services-and-regression-in-ci.md) in
+`apps/explorer-eval/golden/`: the
+TREC run of every setup of `config/setups/` over eight synthetic queries, and the versioned
+names of its steps. A golden run searches the dense build of the synthetic corpus of
+`explorer.testing.corpus` in PostgreSQL exactly, without HNSW, and that build stands in for
+every index spec of the setup, with the fake encoder in place of the model. A test in CI
+builds each golden run again and fails when the order of theses differs, a score moves by
+more than 0.0001 or the names of the steps changed. Another test fails when a step of the
+registry is in no golden run. `explorer-eval golden refresh` builds the runs in a new
+database of test-db, stores them and deletes the runs of setups that no longer exist. It
+keeps the stored run of a setup whose order changed while its steps kept their names, so
+a change of a ranking needs a new version of the step that causes it.
+
 ### 5.5 An overview
 
 ![Runtime of an overview](diagrams/runtime-overview.svg)

@@ -31,6 +31,9 @@ and ideation documents live in the sibling repo `dracekmartin/diplomkaManagement
 - `config/setups/<setup>.verdict.json`: the verdict of the regression of a setup, written
   only by `explorer-eval setups regression`. `explorer-eval setups check` fails when the
   setup or its index specs changed after it
+- `apps/explorer-eval/golden/`: the golden run of every setup over the synthetic corpus,
+  written only by `explorer-eval golden refresh`, which refuses a changed ranking when no
+  step got a new versioned name
 - `libs/`, `apps/`: the application code, a uv workspace, with its rules in
   `.claude/rules/application.md`
 - `apps/explorer-search`: the terminal client of the API. It depends on no package of the
