@@ -1,7 +1,6 @@
 # Dependabot moves pinned versions that nobody would move by hand. Python packages stay
 # out: the experiments keep the versions of their results, and a new version of a tool
-# such as ruff brings new rules, so it comes deliberately. The web UI adds npm with its
-# package.json.
+# such as ruff brings new rules, so it comes deliberately.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -21,6 +20,33 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    commit-message:
+      prefix: chore
+      include: scope
+
+  # The web UI: no result depends on its versions, and its job in CI checks every pull
+  # request with all its scripts.
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: monthly
+    groups:
+      web:
+        patterns: ["*"]
+    # A person raises these versions by hand. eslint-plugin-react accepts ESLint up to 9,
+    # and @eslint/js has the version of ESLint. typescript-eslint accepts TypeScript below
+    # 6.1, openapi-typescript only TypeScript 5. @types/node describes the Node of
+    # .node-version, so a newer major or minor version would let the type check accept
+    # functions that this Node does not have.
+    ignore:
+      - dependency-name: eslint
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@eslint/js"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     commit-message:
       prefix: chore
       include: scope

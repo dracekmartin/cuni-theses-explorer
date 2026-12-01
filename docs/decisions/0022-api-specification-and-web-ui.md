@@ -1,6 +1,7 @@
 # 0022: The API specification and the web UI under the control of CI
 
-Date: 2026-11-17. Status: accepted.
+Date: 2026-11-17, the check of attributes and the versions of ESLint and TypeScript set on
+2026-12-01. Status: accepted.
 
 ## Context
 
@@ -67,11 +68,16 @@ The code of the web UI:
 - TypeScript runs with `strict`. ESLint checks the code with the type-aware rules of
   typescript-eslint and the official rules of React hooks, Prettier checks the format, and
   Vitest runs the unit tests.
-- ESLint forbids text written into JSX by `react/jsx-no-literals` with `noStrings`, and
-  with `restrictedAttributes` for the attributes that a user reads or hears: `alt`,
-  `title`, `placeholder`, `label`, `aria-label`, `aria-description`,
-  `aria-roledescription` and `aria-valuetext`. Texts thus go to the catalogs of
-  translations. A test checks that the Czech and the English catalog have the same keys.
+- ESLint forbids text written into JSX. `react/jsx-no-literals` with `noStrings` and
+  `ignoreProps` checks the text between tags. In eslint-plugin-react 7.37.5 the rule
+  checks every attribute or none, so `no-restricted-syntax` checks the attributes that
+  a user reads or hears: `alt`, `title`, `placeholder`, `label`, `aria-label`,
+  `aria-description`, `aria-roledescription` and `aria-valuetext`. It finds a string with
+  a visible character that is the value of such an attribute, or a direct operand of an
+  operator such as `+`, `?:`, `&&` or `||` in it, so `alt=""` for a decorative image
+  stays allowed. Between tags it finds a direct operand of `?:`, `&&` and `||`, which
+  `react/jsx-no-literals` misses. Texts thus go to the catalogs of translations. A test
+  checks that the Czech and the English catalog have the same keys.
 - openapi-typescript generates the types of the API client from
   `apps/explorer-api/openapi.json` before the type check and before the build. The
   generated file stays out of git. A change of the API that breaks the web UI fails the
@@ -107,8 +113,12 @@ The job `web`:
 - `explorer-api` gets Schemathesis in the group `dev` with its first endpoint. The web UI
   brings Node and npm into CI.
 - ESLint and Prettier run only in CI so far. Which checks run before a commit too is open.
-- The Repository map in CLAUDE.md does not list `web/` yet, and the deployment
-  (architecture, section 6) does not say yet that the public API runs only releases.
+- The deployment (architecture, section 6) does not say yet that the public API runs only
+  releases.
+- eslint-plugin-react 7.37.5 accepts ESLint up to 9, which npm marks as no longer supported.
+  openapi-typescript 7.13.0 accepts only TypeScript 5, typescript-eslint 8.74.0 only
+  TypeScript below 6.1. The web UI therefore stays on ESLint 9 and TypeScript 5 until
+  these packages accept newer versions, and Dependabot leaves their major versions alone.
 
 ## Alternatives considered
 

@@ -1,0 +1,6 @@
+# npm run generate-api-types writes it from apps/explorer-api/openapi.json, which stays
+# the only copy of the specification in git.
+src/api/schema.d.ts
+dist/
+test-results/
+playwright-report/

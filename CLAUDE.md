@@ -27,6 +27,9 @@ and ideation documents live in the sibling repo `dracekmartin/diplomkaManagement
   edited, a change makes a new file
 - `libs/`, `apps/`: the application code, a uv workspace, with its rules in
   `.claude/rules/application.md`
+- `web/`: the web UI in TypeScript and React, an npm project outside the uv workspace.
+  Its rules are in `.claude/rules/application.md` too. The types of its API client are
+  generated from `apps/explorer-api/openapi.json` and stay out of git
 - `libs/explorer-models-local/src/explorer_models_local/reference_outputs/`: reference
   outputs of the models. Only `python -m explorer_models_local.refresh` writes them, and
   after a refresh the index builds of that model are built again
@@ -73,6 +76,11 @@ review of a change, `uv run tools/check.py --fix <files of the change>` fixes th
 and runs the checks of the main CI job. Never let ruff fix the whole tree, another chat may
 have work in it. The script needs Docker for the database of the tests, and it turns on
 the git hooks (decision 0023).
+
+The CI job `web` checks the web UI. In `web/`, `npm ci` installs it from
+`package-lock.json`, and `npm run lint`, `npm run typecheck`, `npm test` and `npm run e2e`
+run the same checks. `npm run format` fixes the format. `npx playwright install chromium`
+downloads the browser for `e2e` once per machine.
 
 ## Quality boundary
 

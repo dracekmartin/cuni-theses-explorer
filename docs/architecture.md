@@ -150,6 +150,12 @@ for an installed package to announce its classes, so no package imports it and a
 installed without it still starts. The web UI is a separate TypeScript application, outside the workspace, with
 an API client generated from the OpenAPI specification.
 
+The web UI lives in `web/`. openapi-typescript writes the types of the specification into
+`src/api/schema.d.ts`, and `src/api/client.ts` creates the client with openapi-fetch,
+a thin layer over `fetch`. With those types, the type check finds a wrong path,
+a wrong parameter or a wrong use of a response body. `findTheses` calls `GET /v1/search`
+and returns the theses best first.
+
 ## 4. Components
 
 ### 4.1 Search core
