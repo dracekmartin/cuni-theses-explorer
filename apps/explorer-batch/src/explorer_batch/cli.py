@@ -9,6 +9,7 @@ import typer
 
 from explorer.catalog.sync import synchronize
 from explorer.catalog.texts import list_body_texts
+from explorer.cluster_jobs.stored import check_export_covers, load_stored_vectors
 from explorer.db.connection import connect, set_index_build_limits
 from explorer.db.migrations import migrate
 from explorer.domain import ConfigurationError, Unavailable
@@ -16,7 +17,7 @@ from explorer.harvest.dspace import DspaceClient
 from explorer.indexes.builders import INDEX_BUILDER
 from explorer.indexes.builds import find_or_start_build
 from explorer.indexes.specs import load_index_spec
-from explorer.models.embedding import EncoderCache
+from explorer.models.embedding import EmbeddingProvider, EncoderCache
 from explorer.registrations import builtin_registry
 from explorer.stopping import EXIT_CONFIGURATION, EXIT_LATER
 from explorer.texts.chunker import chunk_texts
@@ -141,13 +142,33 @@ def chunk(ctx: typer.Context) -> None:
 
 
 @index_app.command("build")
-def index_build(ctx: typer.Context) -> None:
+def index_build(
+    ctx: typer.Context,
+    vectors: Annotated[
+        Path | None,
+        typer.Option(
+            help="A run folder of explorer-batch embed run. Builds the index spec of its"
+            " export from its vectors, instead of the specs of the deployment.",
+        ),
+    ] = None,
+) -> None:
     """Bring the builds of the index specs of the deployment in step with their chunks.
 
     A stopped run leaves the rest of the current spec and the specs after it to the next run.
     """
     deployment = start_command(ctx)
-    specs = [load_index_spec(path) for path in deployment.config.index_specs]
+    stored = None if vectors is None else load_stored_vectors(vectors)
+    deployment_specs = [load_index_spec(path) for path in deployment.config.index_specs]
+    if stored is None:
+        specs = deployment_specs
+    elif stored.spec.name in {spec.name for spec in deployment_specs}:
+        # Its build gets the vectors of the model in every run without --vectors.
+        raise ConfigurationError(
+            f"the deployment builds index spec {stored.spec.name} with its model,"
+            " export with an index spec of its own for vectors from the cluster"
+        )
+    else:
+        specs = [stored.spec]
     if not specs:
         raise ConfigurationError("the deployment names no index spec in index_specs")
     registry = builtin_registry()
@@ -156,7 +177,10 @@ def index_build(ctx: typer.Context) -> None:
         for spec in specs
     ]
     cache = EncoderCache(registry, deployment.config.models.device)
-    encoders = [None if b.encoder is None else cache.get(b.encoder) for b in builders]
+    if stored is None:
+        encoders = [None if b.encoder is None else cache.get(b.encoder) for b in builders]
+    else:
+        encoders: list[EmbeddingProvider | None] = [stored.encoder]
     with batch_run(deployment, "index build") as run:
         set_index_build_limits(run.connection, deployment.config.database)
         for spec, builder, encoder in zip(specs, builders, encoders, strict=True):
@@ -165,8 +189,20 @@ def index_build(ctx: typer.Context) -> None:
                 return
             build_id = find_or_start_build(run.connection, spec)
             changes = builder.find_changes(run.connection, build_id)
+            if stored is not None:
+                check_export_covers(run.connection, stored, changes.add)
             stopping = run.stop.is_set
-            if not builder.build(run.connection, build_id, changes, encoder, stopping, run.counts):
+            # Only a run that adds vectors names their origin, the manifest keeps it otherwise.
+            origin = None if stored is None or not changes.add else stored.origin
+            if not builder.build(
+                run.connection,
+                build_id,
+                changes,
+                encoder,
+                stopping,
+                run.counts,
+                vectors_from=origin,
+            ):
                 run.finished = False
                 return
 

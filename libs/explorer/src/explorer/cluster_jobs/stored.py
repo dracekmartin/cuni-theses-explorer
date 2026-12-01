@@ -14,6 +14,8 @@ from pathlib import Path
 
 import numpy as np
 from numpy.typing import NDArray
+from psycopg import Connection
+from psycopg.rows import TupleRow
 
 from explorer.cluster_jobs.shards import (
     INPUT,
@@ -23,10 +25,13 @@ from explorer.cluster_jobs.shards import (
     read_export_manifest,
     read_shard_vectors,
 )
-from explorer.domain import ConfigurationError
+from explorer.config import validate
+from explorer.domain import ConfigurationError, VersionKey
+from explorer.indexes.dense import DenseParams
 from explorer.indexes.specs import IndexSpec
 from explorer.models.embedding import Vectors
 from explorer.models.reference import SAME, TextKind
+from explorer.texts.chunker import read_version
 
 
 class StoredVectorsEncoder:
@@ -51,6 +56,10 @@ class StoredVectorsEncoder:
 
     def embed_chunks(self, texts: Sequence[str]) -> Vectors:
         return self._find("chunk", texts)
+
+    def holds(self, kind: TextKind, text: str) -> bool:
+        """Return whether the job embedded `text` as a text of `kind`."""
+        return (kind, hash_text(text)) in self._rows
 
     def _find(self, kind: TextKind, texts: Sequence[str]) -> Vectors:
         rows: list[int] = []
@@ -114,6 +123,31 @@ def load_stored_vectors(run_folder: Path) -> StoredVectors:
         raise ConfigurationError(f"{run_folder}: the export has no shards")
     origin = _describe_origin(manifest.encoder.name, len(manifest.shards), run_folder, origins)
     return StoredVectors(manifest.spec, StoredVectorsEncoder(rows, vectors[:start]), origin)
+
+
+def check_export_covers(
+    connection: Connection[TupleRow], stored: StoredVectors, versions: Sequence[VersionKey]
+) -> None:
+    """Raise `ConfigurationError` unless `stored` has a vector for every chunk of `versions`.
+
+    A build from stored vectors would otherwise stop with that error only at the first chunk
+    that the chunker split after the export, after the hours that writing the others takes.
+
+    Raises:
+        ConfigurationError: Some versions have chunks that the export does not hold.
+    """
+    chunking = validate(DenseParams, stored.spec.params, f"index spec {stored.spec.name}").chunking
+    missing = 0
+    for thesis_id, version in versions:
+        chunked = read_version(connection, chunking, thesis_id, version)
+        chunks = () if chunked is None else chunked.chunks
+        if not all(stored.encoder.holds("chunk", chunk.text) for chunk in chunks):
+            missing += 1
+    if missing:
+        raise ConfigurationError(
+            f"{missing} of {len(versions)} versions to build have chunks that the export does"
+            " not hold, export the chunks again"
+        )
 
 
 def _check_reference_vector(

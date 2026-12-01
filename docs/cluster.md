@@ -129,7 +129,7 @@ the scope of the deployment into `in/` of the run folder. It needs the password 
 database in `EXPLORER_DATABASE_PASSWORD`:
 
 ```sh
-uv run explorer-batch --config config/deployment/dev.toml embed export config/index-specs/chunks-1000.bge-m3.toml data/explorer/cluster/<run>
+uv run explorer-batch --config config/deployment/dev.toml embed export config/index-specs/chunks-1000.bge-m3-cluster.toml data/explorer/cluster/<run>
 ```
 
 `in/` holds shards of 5,000 chunks (`--shard-size` changes it), each followed by the
@@ -169,6 +169,23 @@ When the job has ended, the vectors come back to the notebook:
 ```sh
 scp -r <login>@hpc.cuni.cz:/work/<login>/explorer/runs/<run>/out data/explorer/cluster/<run>/
 ```
+
+The index build on the notebook then takes the vectors instead of the model:
+
+```sh
+uv run explorer-batch --config config/deployment/dev.toml index build --vectors data/explorer/cluster/<run>
+```
+
+With `--vectors` the command builds only the index spec that the manifest of the export
+names, so `chunks-1000.bge-m3-cluster` needs no place in the deployment. It refuses a spec
+that the deployment lists, because its build takes the vectors of the model in every other
+run. It reads the vectors of every shard and refuses a run folder whose shards come from
+another export, another encoder, or from two versions of the model, which give the
+reference texts other vectors. Before it writes any vector, it checks that the export
+holds every chunk to build. When the chunker split new versions since the export, the
+chunks have to be exported and embedded again, so the chunker waits from the export until
+the build. The manifest of the build names in `vectors_from` the jobs, nodes, GPUs, driver
+and torch of the last run with `--vectors` that added vectors.
 
 Once the vectors are imported, `in/` on the cluster is deleted. `out/` stays as the source
 for another import.
