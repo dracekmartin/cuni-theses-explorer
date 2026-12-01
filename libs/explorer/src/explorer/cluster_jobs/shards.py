@@ -1,30 +1,43 @@
-"""Shards of texts for an embedding job on the cluster, and the manifest of their export.
+"""The files of an embedding job on the cluster: shards of texts in, vectors out.
 
 Each run of a job has a folder of its own. An export fills its subfolder `in/` with shards
 named `00000.jsonl.gz`, `00001.jsonl.gz` and so on, and with `manifest.json`. A shard is
-gzip with one JSON object per line, one for each text to embed. The vector of a text is
-found again by the kind and the hash of the text, not by the id of its chunk: an index
-builder hands its encoder only the texts, and a reference text belongs to no chunk. Only
-this module reads and writes these files.
+gzip with one JSON object per line, one for each text to embed. The job writes the vectors
+of shard 7 into `out/00007.npy` and describes them in `out/00007.json`. The vector of a
+text is found again by the kind and the hash of the text, not by the id of its chunk: an
+index builder hands its encoder only the texts, and a reference text belongs to no chunk.
+Only this module reads and writes these files.
 """
 
 import gzip
 import hashlib
+import io
 import json
 import os
 from collections.abc import Sequence
+from datetime import datetime
 from pathlib import Path
 from typing import cast
 
+import numpy as np
 from pydantic import AwareDatetime, Field, ValidationError
 
 from explorer.config import ConfigModel, validate
 from explorer.domain import ChunkId, ConfigurationError
-from explorer.models.embedding import EncoderSpec
+from explorer.models.embedding import EncoderSpec, Vectors
 from explorer.models.reference import TextKind
+
+INPUT = "in"
+"""The folder of the shards in a run folder."""
+
+OUTPUT = "out"
+"""The folder of the vectors in a run folder."""
 
 MANIFEST = "manifest.json"
 """The name of the manifest in the folder of the shards."""
+
+type TextKey = tuple[ChunkId | None, TextKind, str]
+"""A text by the id of its chunk, None for a reference text, its kind and its hash."""
 
 
 class ShardText(ConfigModel):
@@ -63,6 +76,37 @@ class ExportManifest(ConfigModel):
     theses: int
     shards: tuple[ShardFile, ...] = Field(min_length=1)
     exported_at: AwareDatetime
+
+
+class VectorOrigin(ConfigModel):
+    """Where a job embedded a shard: the job, the node, its GPUs and the build of torch."""
+
+    # The id of the SLURM job, `<job>_<task>` in an array of jobs, None outside SLURM.
+    job: str | None
+    # How often SLURM has returned the job to the queue, 0 on its first start.
+    restart: int = Field(ge=0)
+    node: str
+    # The distinct models of the GPUs on the node, empty without an NVIDIA driver.
+    gpus: tuple[str, ...]
+    driver: str | None
+    # The installed torch, such as `2.14.1+cu126`, whose suffix names its version of CUDA.
+    torch: str | None
+
+
+class ShardVectors(ConfigModel):
+    """The description of the vectors of one shard, as `out/<number>.json`."""
+
+    # The input shard, so that an import can tell vectors of another export.
+    shard: str
+    shard_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    encoder: EncoderSpec
+    # One key per row of the vectors, in the order of the lines of the shard.
+    keys: tuple[TextKey, ...] = Field(min_length=1)
+    # The SHA-256 of `out/<number>.npy`, so that an import notices a file damaged on the way.
+    vectors_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    origin: VectorOrigin
+    started_at: AwareDatetime
+    finished_at: AwareDatetime
 
 
 def hash_text(text: str) -> str:
@@ -135,9 +179,106 @@ def read_export_manifest(folder: Path) -> ExportManifest:
     return validate(ExportManifest, cast("dict[str, object]", content), str(path))
 
 
+def find_shard_vectors(folder: Path, number: int) -> ShardVectors | None:
+    """Return the description of the vectors of the shard `number` in `folder`, or None.
+
+    The description is written after the vectors, so it exists only next to whole vectors.
+    Its `shard_sha256` tells whether they belong to the shard of the export at hand.
+
+    Raises:
+        ConfigurationError: The description cannot be read or does not fit `ShardVectors`.
+    """
+    path = folder / f"{number:05d}.json"
+    if not path.is_file():
+        return None
+    return _read_description(path)
+
+
+def write_shard_vectors(
+    folder: Path,
+    number: int,
+    vectors: Vectors,
+    shard: ShardFile,
+    keys: Sequence[TextKey],
+    encoder: EncoderSpec,
+    origin: VectorOrigin,
+    started_at: datetime,
+) -> ShardVectors:
+    """Write the vectors of the shard `number` and their description into `folder`.
+
+    The vectors go in half precision, as the dense index keeps them, which halves the copy
+    back. Each file goes under a temporary name first and is renamed when it is on the
+    disk, the description after the vectors, so a job stopped in between leaves no
+    description and embeds the shard again.
+    """
+    if len(vectors) != len(keys):
+        raise ValueError(f"{len(vectors)} vectors for {len(keys)} keys")
+    buffer = io.BytesIO()
+    np.save(buffer, vectors.astype(np.float16), allow_pickle=False)
+    content = buffer.getvalue()
+    description = ShardVectors(
+        shard=shard.name,
+        shard_sha256=shard.sha256,
+        encoder=encoder,
+        keys=tuple(keys),
+        vectors_sha256=hashlib.sha256(content).hexdigest(),
+        origin=origin,
+        started_at=started_at,
+        finished_at=datetime.now(started_at.tzinfo),
+    )
+    _replace(folder / f"{number:05d}.npy", content)
+    _replace(folder / f"{number:05d}.json", description.model_dump_json().encode("utf-8"))
+    return description
+
+
+def read_shard_vectors(folder: Path, number: int) -> tuple[ShardVectors, Vectors]:
+    """Return the description of the vectors of the shard `number` and the vectors.
+
+    The vectors come back in single precision, one row per key of the description, each
+    scaled to norm 1 again, because half precision moves the norm by up to about 1e-4.
+
+    Raises:
+        ConfigurationError: A file is missing or invalid, or the SHA-256 or the number of
+            rows of the vectors differs from the description.
+    """
+    path = folder / f"{number:05d}.json"
+    description = _read_description(path)
+    try:
+        content = (folder / f"{number:05d}.npy").read_bytes()
+    except OSError as err:
+        raise ConfigurationError(f"{path}: cannot read the vectors ({err.strerror})") from err
+    if hashlib.sha256(content).hexdigest() != description.vectors_sha256:
+        raise ConfigurationError(f"{path}: the SHA-256 of the vectors differs, copy them again")
+    vectors: Vectors = np.load(io.BytesIO(content), allow_pickle=False).astype(np.float32)
+    if vectors.shape[0] != len(description.keys):
+        raise ConfigurationError(
+            f"{path}: {vectors.shape[0]} vectors for {len(description.keys)} keys"
+        )
+    norms = np.linalg.norm(vectors, axis=1, keepdims=True)
+    return description, (vectors / norms).astype(np.float32)
+
+
+def _read_description(path: Path) -> ShardVectors:
+    try:
+        return ShardVectors.model_validate_json(path.read_bytes())
+    except OSError as err:
+        raise ConfigurationError(f"{path}: cannot read the vectors ({err.strerror})") from err
+    except ValidationError as err:
+        raise ConfigurationError(
+            f"{path}: not a description of vectors ({err.error_count()} problem(s))"
+        ) from None
+
+
+def _replace(path: Path, content: bytes) -> None:
+    # A name of its own for each process, so that two runs never write into one file.
+    partial = path.with_name(f"{path.name}.{os.getpid()}.part")
+    _write_to_disk(partial, content)
+    partial.replace(path)
+
+
 def _write_to_disk(path: Path, content: bytes) -> None:
-    # On the disk before the export renames its folder, so that a power cut cannot leave
-    # a folder `in/` with an empty file.
+    # On the disk before a rename gives the file or its folder the final name, so that
+    # a power cut cannot leave an empty file under a final name.
     with path.open("wb") as file:
         file.write(content)
         file.flush()

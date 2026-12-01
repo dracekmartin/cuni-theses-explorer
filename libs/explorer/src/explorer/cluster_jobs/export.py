@@ -19,6 +19,7 @@ from psycopg.rows import TupleRow
 
 from explorer.catalog.sync import find_latest_snapshot
 from explorer.cluster_jobs.shards import (
+    INPUT,
     ExportManifest,
     ShardFile,
     ShardText,
@@ -35,10 +36,7 @@ from explorer.texts.chunker import list_chunked_versions, read_version
 
 _logger = logging.getLogger(__name__)
 
-INPUT = "in"
-"""The folder of the shards in a run folder."""
-
-_PARTIAL = "in.partial"
+_PARTIAL = f"{INPUT}.partial"
 _REFERENCE = tuple(
     ShardText(chunk_id=None, kind=kind, text_hash=hash_text(text), text=text)
     for kind, text in REFERENCE_TEXTS
