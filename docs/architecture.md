@@ -154,7 +154,12 @@ The web UI lives in `web/`. openapi-typescript writes the types of the specifica
 `src/api/schema.d.ts`, and `src/api/client.ts` creates the client with openapi-fetch,
 a thin layer over `fetch`. With those types, the type check finds a wrong path,
 a wrong parameter or a wrong use of a response body. `findTheses` calls `GET /v1/search`
-and returns the theses best first. The texts of the UI live in `src/texts/`, one catalog
+and returns a `SearchOutcome`: the theses best first, a query that the API refused with
+400, or a search that is unavailable for any other reason. `SearchResults` shows each
+thesis as a card with a link to DSpace, or a message in a status region that a screen
+reader announces. While a search runs, the region says so and no list shows, so each
+answer is announced. Of two searches in a row, only the answer to the newer one shows,
+whichever comes first. The texts of the UI live in `src/texts/`, one catalog
 per language (`cs.ts`, `en.ts`) with the keys of the Czech one. The language of the UI
 goes to the API as `lang` and sets the language of the page. `src/testing/` builds
 made-up theses of a result for the tests: Vitest runs the components in jsdom with

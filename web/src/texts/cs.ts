@@ -3,4 +3,13 @@ export const cs = {
   query: "Hledat v závěrečných pracích",
   search: "Hledat",
   switchLanguage: "English",
+  untitled: "Bez názvu",
+  defended: "obhájeno",
+  notDefended: "neobhájeno",
+  recognized: "uznáno",
+  searching: "Hledám…",
+  thesesFound: "Nalezené práce:",
+  noResults: "Dotazu neodpovídá žádná práce.",
+  refusedQuery: "Dotaz je prázdný nebo příliš dlouhý.",
+  unavailable: "Hledání je teď nedostupné. Zkuste to prosím později.",
 };

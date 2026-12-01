@@ -1,11 +1,13 @@
-import { useEffect, useState, type SubmitEvent } from "react";
-import { findTheses, type ApiClient, type ThesisHit } from "./api/client";
+import { useEffect, useRef, useState, type SubmitEvent } from "react";
+import { findTheses, type ApiClient } from "./api/client";
+import { SearchResults, type SearchState } from "./SearchResults";
 import { catalogs, defaultLanguage, otherLanguage, type Language } from "./texts";
 
 export function App({ client }: { client: ApiClient }) {
   const [language, setLanguage] = useState<Language>(defaultLanguage);
   const [query, setQuery] = useState("");
-  const [theses, setTheses] = useState<ThesisHit[]>([]);
+  const [searchState, setSearchState] = useState<SearchState>(null);
+  const searchesStarted = useRef(0);
   const texts = catalogs[language];
   const offeredLanguage = otherLanguage(language);
 
@@ -17,7 +19,15 @@ export function App({ client }: { client: ApiClient }) {
 
   function search(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    void findTheses(client, query, language).then(setTheses);
+    searchesStarted.current += 1;
+    const thisSearch = searchesStarted.current;
+    setSearchState({ kind: "searching" });
+    void findTheses(client, query, language).then((found) => {
+      // The answer to an older search can come after the answer to a newer one.
+      if (thisSearch === searchesStarted.current) {
+        setSearchState(found);
+      }
+    });
   }
 
   return (
@@ -31,6 +41,7 @@ export function App({ client }: { client: ApiClient }) {
       >
         {texts.switchLanguage}
       </button>
+      <h1>{texts.pageTitle}</h1>
       <form role="search" onSubmit={search}>
         <label>
           {texts.query}
@@ -44,11 +55,7 @@ export function App({ client }: { client: ApiClient }) {
         </label>
         <button type="submit">{texts.search}</button>
       </form>
-      <ul>
-        {theses.map((thesis) => (
-          <li key={thesis.thesis_id}>{thesis.thesis_id}</li>
-        ))}
-      </ul>
+      <SearchResults state={searchState} texts={texts} />
     </main>
   );
 }
