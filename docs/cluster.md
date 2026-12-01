@@ -137,7 +137,7 @@ reference texts, and `manifest.json` with the chunking, the snapshot of the cata
 encoder and the SHA-256 of every shard. The export checks the encoder of the spec in the
 registry first, so that a mistake there does not show only on the cluster. A stopped
 export leaves no `in/` and exits with 75, and a run folder that has an `in/` already is
-refused.
+refused. The export prints its counts only at the end.
 
 The run folder then goes to `/work/<login>/explorer/runs/<run>/`, and a job embeds its
 shards there:
@@ -163,6 +163,13 @@ the export and checks the reference outputs of the model on the GPU first.
 - A run claims its range of shards with `out/claim-<first>-<last>.json`, and a run whose
   shards another job claims exits with 75. A job killed without the time for its shard
   leaves its claim behind, and the message of the next run names the file to delete.
+
+On 2026-12-01 the export of v1 took 3 minutes and wrote 963,758 chunks of 5,010 theses
+into 193 shards, 374 MB. The job embedded them on an L40S of `fuuk-13` in 46 minutes. The
+first shard was done after 4 minutes, because the job first starts Python, loads the model
+and checks it. Each further shard took 12.5 s. The job used 7.1 GB of memory and about one
+of its eight cores. The vectors in `out/` take 2.0 GB, and `scp` copied them to the
+notebook in 7 minutes.
 
 When the job has ended, the vectors come back to the notebook:
 
