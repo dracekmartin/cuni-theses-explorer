@@ -1,11 +1,11 @@
 """Compare two runs on one version of the evaluation set and print the result as JSON.
 
 Gives the p-value of the paired randomization test for MRR@10 over the known-item queries
-and for nDCG@10 over the judged topics, the test that compare.py marks in its table. It
-also gives the mean rank-biased overlap (p = 0.9, depth 10) of the two rankings of each
-query, over the queries where both runs found something. The values are not rounded, so
-a p-value just below 0.05 stays below it. The regression of a search setup in explorer-eval
-reads this output.
+and for nDCG@10 over the judged topics, with `significant` true where compare.py marks the
+difference in its table. It also gives the mean rank-biased overlap (p = 0.9, depth 10) of
+the two rankings of each query, over the queries where both runs found something. The
+values are not rounded, so a p-value just below 0.05 stays below it. The regression of
+a search setup in explorer-eval reads this output.
 
 The script stops when the version has a query type that score.py does not count yet, such
 as `exact` in v2, or when a run holds no query of the version. Relative paths count from the
@@ -24,6 +24,7 @@ import statistics
 from pathlib import Path
 from typing import Any
 
+from compare import SIGNIFICANCE
 from metrics import randomization_test, rbo
 from score import (
     KNOWN_ITEM_TYPES,
@@ -42,18 +43,24 @@ Run = dict[str, list[str]]
 TOPIC_TYPES = ("topic",)
 
 
-def p_value(first: PerQuery, second: PerQuery, ids: list[str], name: str) -> float:
-    """p-value of the randomization test of one metric, with 0 for a value that is not defined."""
-    return randomization_test(
+def run_randomization_test(
+    first: PerQuery, second: PerQuery, ids: list[str], name: str
+) -> dict[str, Any]:
+    """p-value of the randomization test of a metric, whether compare.py marks it, its queries.
+
+    A value that is not defined counts as 0, as in compare.py.
+    """
+    p = randomization_test(
         [float(first[query_id][name] or 0.0) for query_id in ids],
         [float(second[query_id][name] or 0.0) for query_id in ids],
     )
+    return {"p": p, "significant": p < SIGNIFICANCE, "queries": len(ids)}
 
 
 def compare(
     queries: list[dict[str, Any]], qrels: dict[str, dict[str, int]], baseline: Run, run: Run
 ) -> dict[str, Any]:
-    """p-values of MRR@10 and nDCG@10 and the mean RBO, each with the number of its queries.
+    """Tests of MRR@10 and nDCG@10 and the mean RBO, each with the number of its queries.
 
     Raises ValueError for a query type that score.py does not count yet and for a run that
     holds no query of the version.
@@ -75,8 +82,8 @@ def compare(
         if (value := rbo(baseline.get(query["id"], []), run.get(query["id"], []))) is not None
     ]
     return {
-        "mrr@10": {"p": p_value(first, second, known, "mrr@10"), "queries": len(known)},
-        "ndcg@10": {"p": p_value(first, second, topics, "ndcg@10"), "queries": len(topics)},
+        "mrr@10": run_randomization_test(first, second, known, "mrr@10"),
+        "ndcg@10": run_randomization_test(first, second, topics, "ndcg@10"),
         "rbo": {
             "mean": statistics.fmean(overlaps) if overlaps else None,
             "queries": len(overlaps),
