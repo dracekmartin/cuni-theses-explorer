@@ -15,11 +15,10 @@ from psycopg.rows import TupleRow
 from psycopg.types.json import Jsonb
 
 from explorer.db.connection import passing_failures
+from explorer.db.locks import BATCH_RUN_LOCK
 from explorer.domain import Unavailable
 
 _logger = logging.getLogger(__name__)
-# The first of the two keys of the lock, the second is a hash of the name of the command.
-_LOCKS = 4_242_002
 
 
 class Outcome(StrEnum):
@@ -48,7 +47,7 @@ def start_run(connection: Connection[TupleRow], command: str) -> Run:
     """
     with passing_failures(connection, "cannot record the start of a run"):
         locked = connection.execute(
-            "SELECT pg_try_advisory_lock(%s, hashtext(%s))", (_LOCKS, command)
+            "SELECT pg_try_advisory_lock(%s, hashtext(%s))", (BATCH_RUN_LOCK, command)
         ).fetchone()
         if locked is None or not locked[0]:
             raise Unavailable(f"another run of {command} is in progress")
@@ -79,4 +78,6 @@ def finish_run(
             "UPDATE catalog.runs SET ended_at = now(), outcome = %s, counts = %s WHERE id = %s",
             (outcome, Jsonb(dict(counts)), run.id),
         )
-        connection.execute("SELECT pg_advisory_unlock(%s, hashtext(%s))", (_LOCKS, run.command))
+        connection.execute(
+            "SELECT pg_advisory_unlock(%s, hashtext(%s))", (BATCH_RUN_LOCK, run.command)
+        )

@@ -1,1 +1,1 @@
-"""Connections to PostgreSQL and the migrations of the fixed schemas."""
+"""Connections to PostgreSQL, the migrations of the fixed schemas and the keys of advisory locks."""

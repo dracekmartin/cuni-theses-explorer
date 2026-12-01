@@ -4,13 +4,12 @@ from pathlib import Path
 import pytest
 
 from explorer.db.connection import DatabaseConfig, connect
+from explorer.db.locks import MIGRATION_LOCK
 from explorer.db.migrations import load_migrations
 from explorer.testing.database import TEST_PASSWORD
 from explorer_batch.cli import EXIT_CONFIGURATION, EXIT_LATER, main
 
 pytestmark = pytest.mark.usefixtures("clean_environment")
-
-_LOCK = 4_242_001
 
 
 def _config_file(tmp_path: Path, database: DatabaseConfig) -> Path:
@@ -93,7 +92,7 @@ def test_second_migrate_at_the_same_time_exits_with_75(
     monkeypatch.setenv("EXPLORER_DATABASE_PASSWORD", TEST_PASSWORD.get_secret_value())
     config = _config_file(tmp_path, empty_database)
     with connect(empty_database, TEST_PASSWORD) as other:
-        other.execute("SELECT pg_advisory_lock(%s)", (_LOCK,))
+        other.execute("SELECT pg_advisory_lock(%s)", (MIGRATION_LOCK,))
         assert _run(monkeypatch, "--config", str(config), "db", "migrate") == EXIT_LATER
 
 

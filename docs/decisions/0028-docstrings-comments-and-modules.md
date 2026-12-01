@@ -14,8 +14,8 @@ and one only translated the condition below it into English.
 A review of the code found knowledge kept in several places at once. Two modules knew
 which fields of a record decide access, the JSON with the files of a version was written
 in one module and read in another, three queries repeated the rule of a public thesis,
-and two modules and a test numbered the advisory locks. Two copies of such knowledge drift
-apart without anyone noticing.
+and two modules and two tests numbered the advisory locks. Two copies of such knowledge
+drift apart without anyone noticing.
 
 ## Decision
 

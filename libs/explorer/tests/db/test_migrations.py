@@ -5,11 +5,10 @@ import pytest
 from psycopg import errors
 
 from explorer.db.connection import DatabaseConfig, connect
+from explorer.db.locks import MIGRATION_LOCK
 from explorer.db.migrations import Migration, check_schema, load_migrations, migrate
 from explorer.domain import ConfigurationError, Unavailable
 from explorer.testing.database import TEST_PASSWORD
-
-_LOCK = 4_242_001
 
 
 def _migration(version: int, sql: str) -> Migration:
@@ -79,7 +78,7 @@ def test_second_run_at_the_same_time_is_unavailable(empty_database: DatabaseConf
         connect(empty_database, TEST_PASSWORD) as other,
         connect(empty_database, TEST_PASSWORD) as connection,
     ):
-        other.execute("SELECT pg_advisory_lock(%s)", (_LOCK,))
+        other.execute("SELECT pg_advisory_lock(%s)", (MIGRATION_LOCK,))
         with pytest.raises(Unavailable, match="another run"):
             migrate(connection)
 

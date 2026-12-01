@@ -15,12 +15,11 @@ from psycopg import Connection
 from psycopg.rows import TupleRow
 
 from explorer.db.connection import passing_failures
+from explorer.db.locks import MIGRATION_LOCK
 from explorer.domain import ConfigurationError, Unavailable
 
 _logger = logging.getLogger(__name__)
 _FILE = re.compile(r"(\d{4})-([a-z0-9-]+)\.sql")
-# Any number that no other code of the project uses as an advisory lock.
-_LOCK = 4_242_001
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,7 +89,7 @@ def check_schema(
 def _apply_locked(
     connection: Connection[TupleRow], migrations: Sequence[Migration]
 ) -> list[Migration]:
-    locked = connection.execute("SELECT pg_try_advisory_lock(%s)", (_LOCK,)).fetchone()
+    locked = connection.execute("SELECT pg_try_advisory_lock(%s)", (MIGRATION_LOCK,)).fetchone()
     if locked is None or not locked[0]:
         raise Unavailable("another run applies migrations")
     try:
@@ -98,7 +97,7 @@ def _apply_locked(
     finally:
         # A lost session releases its locks by itself, and a second error would hide the first.
         if not connection.broken:
-            connection.execute("SELECT pg_advisory_unlock(%s)", (_LOCK,))
+            connection.execute("SELECT pg_advisory_unlock(%s)", (MIGRATION_LOCK,))
 
 
 def _apply(connection: Connection[TupleRow], migrations: Sequence[Migration]) -> list[Migration]:
