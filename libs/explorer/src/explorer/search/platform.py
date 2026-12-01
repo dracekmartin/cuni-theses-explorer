@@ -10,7 +10,7 @@ import time
 from explorer.domain import InvalidRequest, Language
 from explorer.search.analysis import QueryAnalyzer
 from explorer.search.safety import MAX_QUERY_CHARACTERS, check_query
-from explorer.search.searcher import SearchResult, TraceEntry
+from explorer.search.searcher import ANALYSIS_STAGE, VISIBILITY_STAGE, SearchResult, TraceEntry
 from explorer.search.setups import LoadedSetup
 from explorer.search.visibility import AccessLookup, hide_unpublished
 
@@ -59,8 +59,8 @@ class PlatformWrapper:
         access = self._access([thesis.thesis_id for thesis in result.theses.candidates])
         shown = hide_unpublished(result.theses, access).keep_best(limit)
         trace = (
-            TraceEntry("analysis", analyzed - started),
+            TraceEntry(ANALYSIS_STAGE, analyzed - started),
             *result.trace,
-            TraceEntry("visibility", time.perf_counter() - searched, shown),
+            TraceEntry(VISIBILITY_STAGE, time.perf_counter() - searched, shown),
         )
         return SearchResult(shown, trace)

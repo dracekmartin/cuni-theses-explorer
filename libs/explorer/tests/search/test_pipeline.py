@@ -5,6 +5,7 @@ from explorer.domain import ConfigurationError
 from explorer.registrations import builtin_registry
 from explorer.search.analysis import QueryAnalyzer
 from explorer.search.pipeline import PipelineSearcher, SetupFile
+from explorer.search.searcher import PLATFORM_STAGES
 from explorer.testing import fake_encoder
 from explorer.testing.fake_index import FAKE_ENCODER, FakeCurrentBuilds, sample_index
 
@@ -65,6 +66,17 @@ def test_steps_as_an_array_are_refused() -> None:
 
 def test_name_inside_a_step_is_refused() -> None:
     _refused({"chunks": {**_SOURCE, "name": "other"}, "theses": _BEST}, "has a key name")
+
+
+@pytest.mark.parametrize("stage", sorted(PLATFORM_STAGES))
+def test_step_with_the_name_of_a_stage_of_the_platform_is_refused(stage: str) -> None:
+    steps: dict[str, object] = {"chunks": _SOURCE, stage: _BEST}
+    _refused(steps, f"steps named like stages of the platform: '{stage}'", stage)
+
+
+def test_every_step_named_like_a_stage_of_the_platform_is_listed() -> None:
+    steps: dict[str, object] = {"chunks": _SOURCE, "analysis": _BEST, "visibility": _BEST}
+    _refused(steps, "stages of the platform: 'analysis', 'visibility'", "analysis")
 
 
 def test_output_that_is_not_a_step_is_refused() -> None:

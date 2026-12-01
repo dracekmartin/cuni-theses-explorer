@@ -403,8 +403,9 @@ The package `explorer.search` holds the search core. Its modules on the critical
   a `name` equal to the name of the file, an `output` and the tables `[steps.<name>]`, as
   in the example above. PipelineSearcher refuses an unknown key, steps written as an array
   `[[steps]]`, an unknown type of a step, a step that reads a missing step or itself, a step
-  outside the tree of the output, a step that cannot read the unit of its inputs, and an
-  output that ranks chunks.
+  outside the tree of the output, a step that cannot read the unit of its inputs, an
+  output that ranks chunks, and a step named `analysis` or `visibility`, the stages of the
+  platform in the trace.
 - `setups`: the setup loader. It builds the searcher, which looks up the current build of
   each of its index specs once, when the setup loads. A newer build reaches it when the
   setup loads again, under a new fingerprint. The loader takes the encoder of each index

@@ -6,6 +6,7 @@ from explorer.domain import AccessStatus, InvalidRequest, Language
 from explorer.models.embedding import EncoderCache
 from explorer.registrations import builtin_registry
 from explorer.search.platform import PlatformWrapper
+from explorer.search.searcher import PLATFORM_STAGES
 from explorer.search.setups import load_setup
 from explorer.testing.fake_access import FakeAccess
 from explorer.testing.fake_index import (
@@ -50,6 +51,8 @@ def test_trace_names_the_platform_and_every_step(platform: PlatformWrapper) -> N
     result = platform.search(_QUERY, Language.CS, 3)
     stages = [entry.stage for entry in result.trace]
     assert stages == ["analysis", "chunks", "theses", "visibility"]
+    # SetupFile refuses only the names in PLATFORM_STAGES, so the platform adds no other.
+    assert {stage for stage in stages if stage not in {"chunks", "theses"}} == PLATFORM_STAGES
     assert result.trace[-1].ranking == result.theses
 
 

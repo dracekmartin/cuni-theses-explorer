@@ -18,7 +18,7 @@ from explorer.registry import Registry
 from explorer.search.builds import CurrentBuilds, DenseIndex
 from explorer.search.candidates import RankedUnit, Ranking, ThesisRanking
 from explorer.search.query import Query
-from explorer.search.searcher import SearchResult, TraceEntry
+from explorer.search.searcher import PLATFORM_STAGES, SearchResult, TraceEntry
 from explorer.search.steps import STEP, Step
 
 
@@ -38,7 +38,11 @@ class StepTable(ConfigModel):
 
 
 class SetupFile(ConfigModel):
-    """The content of a setup file, such as `config/setups/bge-m3-dense.toml`."""
+    """The content of a setup file, such as `config/setups/bge-m3-dense.toml`.
+
+    A step cannot have a name from `PLATFORM_STAGES`, the stages that `PlatformWrapper` adds
+    to the trace.
+    """
 
     # Equal to the name of the file without `.toml`, which `load_setup` checks.
     name: str = Field(min_length=1)
@@ -67,8 +71,12 @@ class SetupFile(ConfigModel):
         return fields
 
     @model_validator(mode="after")
-    def _check_output(self) -> Self:
-        if self.output not in {table.name for table in self.steps}:
+    def _check_names(self) -> Self:
+        names = {table.name for table in self.steps}
+        if taken := sorted(names & PLATFORM_STAGES):
+            listed = ", ".join(repr(name) for name in taken)
+            raise ValueError(f"steps named like stages of the platform: {listed}")
+        if self.output not in names:
             raise ValueError(f"the output {self.output!r} is not a step")
         return self
 

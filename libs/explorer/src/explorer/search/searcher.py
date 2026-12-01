@@ -13,6 +13,13 @@ from explorer.search.builds import DenseIndex
 from explorer.search.candidates import Ranking, ThesisRanking
 from explorer.search.query import Query
 
+# The stages that `PlatformWrapper` puts into the trace around the stages of a searcher. The
+# evaluation keys the times of the stages by name, so a searcher must not use these names,
+# and `SetupFile` refuses a step that has one.
+ANALYSIS_STAGE = "analysis"
+VISIBILITY_STAGE = "visibility"
+PLATFORM_STAGES = frozenset({ANALYSIS_STAGE, VISIBILITY_STAGE})
+
 
 @dataclass(frozen=True, slots=True)
 class TraceEntry:
@@ -55,6 +62,8 @@ class Searcher(Protocol):
 
     def search(self, query: Query, limit: int) -> SearchResult:
         """Return at most `limit` theses, the best first, with the trace of its stages.
+
+        No stage of the trace has a name from `PLATFORM_STAGES`.
 
         Raises:
             ValueError: `limit` is less than 1.
