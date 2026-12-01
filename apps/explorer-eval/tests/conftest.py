@@ -7,10 +7,12 @@ from pathlib import Path
 
 import pytest
 
+from explorer.db.connection import DatabaseConfig
 from explorer.models.embedding import EncoderCache
 from explorer.registrations import builtin_registry
 from explorer.search.platform import PlatformWrapper
 from explorer.search.setups import load_setup
+from explorer.testing.corpus import CORPUS_INDEX, SyntheticCorpus
 from explorer.testing.fake_access import FakeAccess
 from explorer.testing.fake_index import SAMPLE_CHUNKS, FakeChunk, FakeCurrentBuilds, FakeDenseIndex
 
@@ -121,3 +123,42 @@ def new_root(tmp_path: Path) -> RootFactory:
         return root
 
     return build
+
+
+_CORPUS_SETUP = f"""
+name = "corpus"
+output = "theses"
+
+[steps.chunks]
+type = "source.dense.v1"
+index = "{CORPUS_INDEX.name}"
+
+[steps.theses]
+type = "aggregate.best.v1"
+input = "chunks"
+
+[query_language]
+type = "language.simplemma.v1"
+"""
+
+
+@pytest.fixture
+def corpus_root(database: DatabaseConfig, new_root: RootFactory, tmp_path: Path) -> Path:
+    """Return a folder like the root of the repository over a test database.
+
+    The database holds the synthetic corpus with its dense build. The folder holds the
+    setup `corpus`, which searches that build, and the deployment `deployment.toml` of the
+    database. The password comes from `EXPLORER_DATABASE_PASSWORD`.
+    """
+    SyntheticCorpus(database, tmp_path / "files").update()
+    root = new_root("repository")
+    (root / "config" / "setups").mkdir(parents=True)
+    (root / "config" / "setups" / "corpus.toml").write_text(_CORPUS_SETUP, encoding="utf-8")
+    (root / "deployment.toml").write_text(
+        "[database]\n"
+        f'host = "{database.host}"\nport = {database.port}\n'
+        f'name = "{database.name}"\nuser = "{database.user}"\n'
+        f"connect_timeout_seconds = {database.connect_timeout_seconds}\n",
+        encoding="utf-8",
+    )
+    return root

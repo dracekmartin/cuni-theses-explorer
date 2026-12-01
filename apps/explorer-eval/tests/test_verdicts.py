@@ -6,24 +6,28 @@ from pathlib import Path
 
 import pytest
 import typer
+from hypothesis import given
+from hypothesis import strategies as st
 from typer.testing import CliRunner
 
-from explorer.domain import ConfigurationError
+from explorer.models.reference import ReferenceOutput, ReferenceOutputs
 from explorer.search.platform import PlatformWrapper
-from explorer_eval.cli import OpenSetup, create_app
+from explorer_eval.cli import create_app
 from explorer_eval.comparison import score_results
 from explorer_eval.verdicts import (
-    ModelRevision,
+    BuildEncoder,
     Verdict,
     build_verdict_path,
     check_verdicts,
     compute_verdict_fingerprint,
+    digest_reference_outputs,
+    find_build_encoders,
 )
 
 _REPOSITORY = Path(__file__).parents[3]
 _SETUP = "bge-m3-dense"
 _SPEC = "chunks-1000.bge-m3"
-_MODELS = {_SPEC: ModelRevision(model="fake/model", revision="fake-revision")}
+_ENCODERS = {_SPEC: BuildEncoder(encoder="fake-encoder", reference_outputs="0123456789abcdef")}
 _REGRESSION = [
     "setups",
     "regression",
@@ -37,12 +41,12 @@ _REGRESSION = [
 
 
 def _opener(
-    platform: PlatformWrapper, models: dict[str, ModelRevision] = _MODELS
-) -> Callable[[str], AbstractContextManager[OpenSetup]]:
+    platform: PlatformWrapper,
+) -> Callable[[str, Path | None], AbstractContextManager[PlatformWrapper]]:
     @contextmanager
-    def open_setup(name: str) -> Generator[OpenSetup]:
-        assert name == _SETUP
-        yield OpenSetup(platform, models)
+    def open_setup(name: str, config: Path | None) -> Generator[PlatformWrapper]:
+        assert (name, config) == (_SETUP, None)
+        yield platform
 
     return open_setup
 
@@ -90,7 +94,7 @@ def test_regression_writes_a_passed_verdict_that_the_check_accepts(
     assert result.exit_code == 0, result.output
     verdict = Verdict.model_validate_json(build_verdict_path(root, _SETUP).read_bytes())
     assert verdict.passed
-    assert verdict.models == _MODELS
+    assert verdict.encoders == find_build_encoders(platform.setup)
     assert verdict.baseline == "results/baseline.json"
     assert verdict.candidate == f"results/v1/{_SETUP}.json"
     assert len(verdict.criteria) == 5
@@ -130,17 +134,19 @@ def test_failed_regression_writes_its_verdict_and_fails_the_check(
 
 def test_fingerprint_counts_files_with_crlf_as_with_lf(new_root: Callable[[str], Path]) -> None:
     root = _repository(new_root)
-    before = compute_verdict_fingerprint(root, _SETUP, _MODELS)
+    before = compute_verdict_fingerprint(root, _SETUP, _ENCODERS)
     setup = root / "config" / "setups" / f"{_SETUP}.toml"
     setup.write_bytes(setup.read_bytes().replace(b"\n", b"\r\n"))
-    assert compute_verdict_fingerprint(root, _SETUP, _MODELS) == before
+    assert compute_verdict_fingerprint(root, _SETUP, _ENCODERS) == before
 
 
-def test_fingerprint_changes_with_the_revision_of_a_model(new_root: Callable[[str], Path]) -> None:
+def test_fingerprint_changes_with_the_reference_outputs_of_a_build(
+    new_root: Callable[[str], Path],
+) -> None:
     root = _repository(new_root)
-    other = {_SPEC: ModelRevision(model="fake/model", revision="other-revision")}
+    other = {_SPEC: BuildEncoder(encoder="fake-encoder", reference_outputs="fedcba9876543210")}
     assert compute_verdict_fingerprint(root, _SETUP, other) != compute_verdict_fingerprint(
-        root, _SETUP, _MODELS
+        root, _SETUP, _ENCODERS
     )
 
 
@@ -194,17 +200,6 @@ def test_changed_index_spec_fails_the_check(
     assert "the setup or an index spec changed" in problem
 
 
-def test_regression_refuses_models_that_miss_an_index_spec_of_the_setup(
-    platform: PlatformWrapper, new_root: Callable[[str], Path]
-) -> None:
-    root = _repository(new_root)
-    _write_baseline(root, platform)
-    result = CliRunner().invoke(create_app(_opener(platform, {}), root), _REGRESSION)
-    assert isinstance(result.exception, ConfigurationError)
-    assert _SPEC in str(result.exception)
-    assert not build_verdict_path(root, _SETUP).exists()
-
-
 def test_verdict_names_an_absolute_baseline_from_the_root(
     platform: PlatformWrapper, new_root: Callable[[str], Path]
 ) -> None:
@@ -232,3 +227,43 @@ def test_verdict_that_cannot_be_read_is_a_problem(new_root: Callable[[str], Path
     build_verdict_path(root, "broken").mkdir()
     (problem,) = check_verdicts(root)
     assert problem.startswith("config/setups/broken.verdict.json: cannot read")
+
+
+_VECTORS = st.lists(
+    st.floats(min_value=-1, max_value=1, allow_nan=False, width=32), min_size=1, max_size=4
+)
+
+
+def _outputs(vectors: list[list[float]]) -> ReferenceOutputs:
+    return ReferenceOutputs(
+        outputs=tuple(
+            ReferenceOutput(kind="query", text=f"fake text {number}", vector=tuple(vector))
+            for number, vector in enumerate(vectors)
+        )
+    )
+
+
+@given(st.lists(_VECTORS, min_size=1, max_size=3), st.data())
+def test_digest_of_reference_outputs_changes_with_any_component(
+    vectors: list[list[float]], data: st.DataObject
+) -> None:
+    digest = digest_reference_outputs(_outputs(vectors))
+    assert len(digest) == 16
+    assert digest == digest_reference_outputs(_outputs([list(vector) for vector in vectors]))
+    row = data.draw(st.integers(min_value=0, max_value=len(vectors) - 1))
+    column = data.draw(st.integers(min_value=0, max_value=len(vectors[row]) - 1))
+    changed = [list(vector) for vector in vectors]
+    changed[row][column] += 0.5
+    assert digest_reference_outputs(_outputs(changed)) != digest
+
+
+def test_build_encoder_names_the_encoder_and_the_digest_of_the_index(
+    platform: PlatformWrapper,
+) -> None:
+    (index,) = platform.setup.searcher.indexes.values()
+    assert find_build_encoders(platform.setup) == {
+        _SPEC: BuildEncoder(
+            encoder=index.encoder.key,
+            reference_outputs=digest_reference_outputs(index.reference_outputs),
+        )
+    }

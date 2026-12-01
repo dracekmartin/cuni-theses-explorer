@@ -1,8 +1,10 @@
-"""The stop flag of a command that works in units of work, which SIGTERM and Ctrl+C set.
+"""How a command ends before its work is done, and what its exit code tells the caller.
 
-The command looks at the flag between its units. Once it is set, the command finishes the
-unit in progress, saves it and exits with `EXIT_LATER`, so a later run continues with the
-next unit.
+SIGTERM and Ctrl+C set the stop flag of a command that works in units of work. The command
+looks at the flag between its units. Once it is set, the command finishes the unit in
+progress, saves it and exits with `EXIT_LATER`, so a later run continues with the next
+unit. A command exits with `EXIT_LATER` also when a service does not answer, and with
+`EXIT_CONFIGURATION` when no later run can succeed before the configuration changes.
 """
 
 import logging
@@ -14,6 +16,8 @@ from types import FrameType
 
 # From sysexits: a later run can succeed.
 EXIT_LATER = 75
+# From sysexits: the configuration has to change before a run can succeed.
+EXIT_CONFIGURATION = 78
 
 _logger = logging.getLogger(__name__)
 _SIGNALS = (signal.SIGTERM, signal.SIGINT)

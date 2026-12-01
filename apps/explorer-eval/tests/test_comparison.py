@@ -8,8 +8,9 @@ import typer
 from typer.testing import CliRunner
 
 from explorer.domain import ConfigurationError, Unavailable
+from explorer.search.platform import PlatformWrapper
 from explorer_eval import comparison
-from explorer_eval.cli import OpenSetup, create_app
+from explorer_eval.cli import create_app
 from explorer_eval.comparison import compare_results
 
 # The queries of the evaluation set in the fixture new_root.
@@ -154,8 +155,8 @@ def test_output_of_compare_runs_that_is_no_comparison_is_a_configuration_error(
         compare_results(root, "v1", baseline, candidate)
 
 
-def _no_platform(name: str) -> AbstractContextManager[OpenSetup]:
-    raise AssertionError(f"compare opened the setup {name}")
+def _no_platform(name: str, config: Path | None) -> AbstractContextManager[PlatformWrapper]:
+    raise AssertionError(f"compare opened the setup {name} of {config}")
 
 
 @pytest.mark.parametrize(

@@ -9,6 +9,9 @@ dependencies = [
     "typer>=0.29",
 ]
 
+[project.scripts]
+explorer-eval = "explorer_eval.cli:main"
+
 [project.optional-dependencies]
 # The adapters need torch, which explorer-models-local brings only through one of its extras.
 # The CUDA build comes from the group experiments of the workspace, which conflicts with cpu.

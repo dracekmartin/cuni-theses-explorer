@@ -1037,6 +1037,12 @@ mixes two index builds. The command `explorer-eval run --setup <setup> --eval-ve
 Ctrl+C set the stop flag of `explorer.stopping`: the run finishes the query in progress, and
 when queries remain, the command exits with 75 and continues when it runs again.
 
+The program `explorer-eval` runs from the root of the repository. `explorer_eval.platforms`
+loads the deployment of `--config` or `EXPLORER_CONFIG` and opens the setup of
+`config/setups/` over the current index builds in its database, with the visibility guard
+over its catalog. A configuration error ends the program with 78 and a database that does
+not answer with 75.
+
 The command `explorer-eval compare` compares the runs of two results files that
 `eval/score.py` scored for one version. It passes when the means of MRR@10 and of nDCG@10
 differ by at most 0.01, the paired randomization tests of `eval/compare_runs.py` test at
@@ -1049,13 +1055,15 @@ the criteria of the regression of a setup against experiment 05.
 <results file>` runs a setup, lets `eval/score.py` score the run, compares it with the
 baseline and writes the verdict `config/setups/<setup>.verdict.json`, a failed one too.
 The verdict records the criteria and a fingerprint of the setup file, the files of its index
-specs and the model and revision of each index build. The function that opens the setup for
-the command has to give the model of every index spec that the setup searches, from the
-manifest of its build, and the regression refuses a setup without them. `explorer-eval
-setups check` computes the fingerprint again without a database, from the files and the
-models in the verdict. It fails when a verdict failed, names another setup than its file or
-no longer matches, and it cannot see a new build with another model while the files stay
-the same.
+specs and the encoder of each index build that the setup searched. An encoder counts by its
+name with its parameters and by 16 hexadecimal digits of SHA-256 over the reference outputs
+in the manifest of the build. The registered name of the encoder pins the model and its
+revision. The digest also changes when another library or device gives the reference texts
+other vectors, which the name does not show, so a build whose vectors another GPU computed,
+such as one from the cluster, gets a digest of its own. `explorer-eval setups check` computes the fingerprint again without
+a database, from the files and the encoders in the verdict. It fails when a verdict failed,
+names another setup than its file or no longer matches, and it cannot see a new build with
+another model while the files stay the same.
 
 ### 5.5 An overview
 

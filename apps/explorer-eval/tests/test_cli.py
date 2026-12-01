@@ -11,17 +11,20 @@ from explorer.search.platform import PlatformWrapper
 from explorer.stopping import EXIT_LATER
 from explorer.testing.fake_access import FakeAccess
 from explorer.testing.fake_index import SAMPLE_CHUNKS
-from explorer_eval.cli import OpenSetup, create_app
+from explorer_eval.cli import create_app
 
 _RUN = ["run", "--setup", "bge-m3-dense", "--eval-version", "v1"]
 _PROGRESS = "data/runs/explorer-eval/v1/bge-m3-dense.progress.jsonl"
 
 
-def _opener(platform: PlatformWrapper) -> Callable[[str], AbstractContextManager[OpenSetup]]:
+def _opener(
+    platform: PlatformWrapper,
+) -> Callable[[str, Path | None], AbstractContextManager[PlatformWrapper]]:
     @contextmanager
-    def open_setup(name: str) -> Generator[OpenSetup]:
+    def open_setup(name: str, config: Path | None) -> Generator[PlatformWrapper]:
         assert name == platform.setup.name
-        yield OpenSetup(platform, {})
+        assert config is None
+        yield platform
 
     return open_setup
 

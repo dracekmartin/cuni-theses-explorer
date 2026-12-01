@@ -1,43 +1,38 @@
-"""The commands of explorer-eval, which run setups over the evaluation set and compare runs.
+"""The program explorer-eval, which runs setups over the evaluation set and compares runs.
 
-`create_app` takes the function that opens a setup, so the commands never load a setup,
-a model or an index themselves. The tests give them a platform over the fake index.
+`create_app` takes the function that opens the platform wrapper of a setup, so the commands
+never load a setup, a model or an index themselves. The program gives them
+`explorer_eval.platforms.open_platform`, and most tests a platform over the fake index.
 """
 
-from collections.abc import Callable, Mapping
+import sys
+from collections.abc import Callable
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, NoReturn
 
 import typer
 
-from explorer.domain import ConfigurationError
+from explorer.domain import ConfigurationError, Unavailable
 from explorer.search.platform import PlatformWrapper
-from explorer.stopping import EXIT_LATER, StopFlag, stop_on_signals
+from explorer.stopping import EXIT_CONFIGURATION, EXIT_LATER, StopFlag, stop_on_signals
 from explorer_eval.comparison import Comparison, compare_results, score_results
+from explorer_eval.platforms import open_platform
 from explorer_eval.runs import RunFiles, evaluate_setup, read_queries
 from explorer_eval.verdicts import (
-    ModelRevision,
+    BuildEncoder,
     build_verdict_path,
     check_verdicts,
+    find_build_encoders,
     list_verdict_files,
     write_verdict,
 )
 
+type PlatformOpener = Callable[[str, Path | None], AbstractContextManager[PlatformWrapper]]
+"""Opens the platform wrapper of a setup, by its name, over a deployment for a block.
 
-@dataclass(frozen=True, slots=True)
-class OpenSetup:
-    """A setup that is ready to search, with the model of each of its index builds."""
-
-    platform: PlatformWrapper
-    # One for each index spec that the setup searches, by its name, as the manifest of the
-    # build names the model.
-    models: Mapping[str, ModelRevision]
-
-
-type SetupOpener = Callable[[str], AbstractContextManager[OpenSetup]]
-"""Opens the setup with the given name for the length of a block."""
+The path is the option `--config`, or None without it.
+"""
 
 _SETUP = Annotated[str, typer.Option(help="The name of a setup in config/setups/.")]
 _VERSION = Annotated[
@@ -45,7 +40,7 @@ _VERSION = Annotated[
 ]
 
 
-def create_app(open_setup: SetupOpener, root: Path) -> typer.Typer:
+def create_app(open_setup: PlatformOpener, root: Path) -> typer.Typer:
     """Return the commands, which search with `open_setup` and read and write under `root`.
 
     `root` is the root of the repository, with the evaluation set in `eval/`.
@@ -56,30 +51,42 @@ def create_app(open_setup: SetupOpener, root: Path) -> typer.Typer:
     app.add_typer(setups_app, name="setups")
 
     @app.callback()
-    def start() -> None:
+    def start(
+        ctx: typer.Context,
+        config: Annotated[
+            Path | None,
+            typer.Option(help="The deployment configuration, otherwise EXPLORER_CONFIG."),
+        ] = None,
+    ) -> None:
         """Run search setups over the evaluation set."""
+        # Opened by the command, so that --help of a command works without a configuration.
+        ctx.obj = config
 
-    def run_to_the_end(setup: str, eval_version: str) -> tuple[RunFiles, OpenSetup]:
+    def run_to_the_end(
+        ctx: typer.Context, setup: str, eval_version: str
+    ) -> tuple[RunFiles, dict[str, BuildEncoder]]:
         _check_root(root)
         files = RunFiles.for_setup(root, eval_version, setup)
         queries = read_queries(files.queries)
         stop = StopFlag()
+        config: Path | None = ctx.find_object(Path)
         # The handlers come first, so a signal while a model loads also ends with 75.
-        with stop_on_signals(stop), open_setup(setup) as opened:
-            finished = evaluate_setup(opened.platform, queries, files, stop.is_set)
+        with stop_on_signals(stop), open_setup(setup, config) as platform:
+            finished = evaluate_setup(platform, queries, files, stop.is_set)
+            encoders = find_build_encoders(platform.setup)
         if not finished:
             typer.echo("stopped before the last query, run the command again to continue", err=True)
             raise typer.Exit(EXIT_LATER)
-        return files, opened
+        return files, encoders
 
     @app.command("run")
-    def run(setup: _SETUP, eval_version: _VERSION) -> None:
+    def run(ctx: typer.Context, setup: _SETUP, eval_version: _VERSION) -> None:
         """Search each query of the evaluation set with a setup, write the run and the results.
 
         SIGTERM or Ctrl+C before the last query ends the command with 75, and the same command
         then continues the run.
         """
-        files, _ = run_to_the_end(setup, eval_version)
+        files, _ = run_to_the_end(ctx, setup, eval_version)
         typer.echo(f"wrote {files.run} and {files.results}")
 
     @app.command("compare")
@@ -111,6 +118,7 @@ def create_app(open_setup: SetupOpener, root: Path) -> typer.Typer:
 
     @setups_app.command("regression")
     def regression(
+        ctx: typer.Context,
         setup: _SETUP,
         eval_version: _VERSION,
         baseline: Annotated[
@@ -128,17 +136,11 @@ def create_app(open_setup: SetupOpener, root: Path) -> typer.Typer:
         """
         # The verdict is committed, so it names the baseline from the root, not this computer.
         baseline = _relative_to_root(root, baseline)
-        files, opened = run_to_the_end(setup, eval_version)
-        searched = set(opened.platform.setup.searcher.indexes)
-        if set(opened.models) != searched:
-            raise ConfigurationError(
-                f"the setup searches the index specs {sorted(searched)}, but the models of"
-                f" {sorted(opened.models)} came with it"
-            )
+        files, encoders = run_to_the_end(ctx, setup, eval_version)
         candidate = files.results.relative_to(root)
         score_results(root, eval_version, candidate)
         comparison = compare_results(root, eval_version, baseline, candidate)
-        write_verdict(root, setup, comparison, (baseline, candidate), opened.models)
+        write_verdict(root, setup, comparison, (baseline, candidate), encoders)
         typer.echo(f"wrote {build_verdict_path(root, setup)}")
         _echo_criteria(comparison)
         if not comparison.passed:
@@ -160,6 +162,22 @@ def create_app(open_setup: SetupOpener, root: Path) -> typer.Typer:
         typer.echo(f"{checked} verdicts passed and match their setups")
 
     return app
+
+
+def main() -> None:
+    """Run the program and turn the failures that its caller reacts to into exit codes."""
+    app = create_app(open_platform, Path())
+    try:
+        app()
+    except ConfigurationError as err:
+        _exit(EXIT_CONFIGURATION, f"configuration error: {err}")
+    except Unavailable as err:
+        _exit(EXIT_LATER, f"unavailable, run again later: {err}")
+
+
+def _exit(code: int, message: str) -> NoReturn:
+    typer.echo(message, err=True)
+    sys.exit(code)
 
 
 def _check_root(root: Path) -> None:

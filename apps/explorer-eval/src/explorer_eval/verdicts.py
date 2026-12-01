@@ -4,10 +4,12 @@ A regression runs a setup on a version of the evaluation set and compares its ru
 run of a baseline, such as the setup of experiment 05 that the setup was rewritten from, by
 the criteria of `explorer_eval.comparison`. The verdict `config/setups/<setup>.verdict.json`
 records the criteria and a fingerprint of what decides the ranking: the setup file, the
-files of its index specs, and the model and revision that embedded each index build. The ids
-and revisions of index builds stay out of the fingerprint, so a check without a database
-computes it again from the files and the models that the verdict records. A setup file or
-an index spec changed after the regression then no longer matches the verdict.
+files of its index specs, and the encoder of each index build with a digest of the vectors
+that it gave the reference texts in the manifest of the build. A model of another revision
+or another library gives other vectors and so another digest. The ids and revisions of
+index builds stay out of the fingerprint, so a check without a database computes it again
+from the files and the encoders that the verdict records. A setup file or an index spec
+changed after the regression then no longer matches the verdict.
 """
 
 import hashlib
@@ -19,6 +21,8 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from explorer.domain import ConfigurationError
+from explorer.models.reference import ReferenceOutputs
+from explorer.search.setups import LoadedSetup
 from explorer_eval.comparison import Comparison
 
 # Relative to the root of the repository.
@@ -26,13 +30,16 @@ SETUPS = Path("config/setups")
 INDEX_SPECS = Path("config/index-specs")
 
 
-class ModelRevision(BaseModel):
-    """The model and its revision that embedded the chunks of one index build."""
+class BuildEncoder(BaseModel):
+    """The encoder that embedded the chunks of one index build, as its manifest shows it."""
 
     model_config = ConfigDict(frozen=True)
 
-    model: str
-    revision: str
+    # The name and the parameters of the encoder, such as
+    # `{"name":"embed.bge-m3.v1","params":{}}`.
+    encoder: str
+    # 16 hexadecimal digits of SHA-256 over the reference outputs in the manifest.
+    reference_outputs: str
 
 
 class CriterionRecord(BaseModel):
@@ -56,8 +63,8 @@ class Verdict(BaseModel):
     # The results files of the baseline and of the setup, relative to the root.
     baseline: str
     candidate: str
-    # The model of each index spec that the setup searched, by the name of the spec.
-    models: dict[str, ModelRevision]
+    # The encoder of each index spec that the setup searched, by the name of the spec.
+    encoders: dict[str, BuildEncoder]
     fingerprint: str
     criteria: tuple[CriterionRecord, ...]
     passed: bool
@@ -68,10 +75,33 @@ def build_verdict_path(root: Path, setup: str) -> Path:
     return root / SETUPS / f"{setup}.verdict.json"
 
 
-def compute_verdict_fingerprint(root: Path, setup: str, models: Mapping[str, ModelRevision]) -> str:
-    """Return 16 hexadecimal digits of SHA-256 over the setup, its index specs and `models`.
+def digest_reference_outputs(outputs: ReferenceOutputs) -> str:
+    """Return 16 hexadecimal digits of SHA-256 over `outputs` as JSON with sorted keys.
 
-    The index specs are those that `models` names. A file counts with LF line breaks, so
+    Equal outputs give the same digest in any process, and a change of any component of
+    a vector gives another digest.
+    """
+    content = json.dumps(outputs.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(content.encode()).hexdigest()[:16]
+
+
+def find_build_encoders(setup: LoadedSetup) -> dict[str, BuildEncoder]:
+    """Return the encoder of each index spec that `setup` searches, by the name of the spec."""
+    return {
+        name: BuildEncoder(
+            encoder=index.encoder.key,
+            reference_outputs=digest_reference_outputs(index.reference_outputs),
+        )
+        for name, index in setup.searcher.indexes.items()
+    }
+
+
+def compute_verdict_fingerprint(
+    root: Path, setup: str, encoders: Mapping[str, BuildEncoder]
+) -> str:
+    """Return 16 hexadecimal digits of SHA-256 over the setup, its index specs and `encoders`.
+
+    The index specs are those that `encoders` names. A file counts with LF line breaks, so
     a working tree with CRLF gives the fingerprint of CI.
 
     Raises:
@@ -80,9 +110,9 @@ def compute_verdict_fingerprint(root: Path, setup: str, models: Mapping[str, Mod
     content = {
         "setup": _read_text(root / SETUPS / f"{setup}.toml"),
         "index_specs": {
-            name: _read_text(root / INDEX_SPECS / f"{name}.toml") for name in sorted(models)
+            name: _read_text(root / INDEX_SPECS / f"{name}.toml") for name in sorted(encoders)
         },
-        "models": {name: model.model_dump() for name, model in models.items()},
+        "encoders": {name: encoder.model_dump() for name, encoder in encoders.items()},
     }
     text = json.dumps(content, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(text.encode()).hexdigest()[:16]
@@ -93,7 +123,7 @@ def write_verdict(
     setup: str,
     comparison: Comparison,
     files: tuple[Path, Path],
-    models: Mapping[str, ModelRevision],
+    encoders: Mapping[str, BuildEncoder],
 ) -> Verdict:
     """Write the verdict of `setup` from `comparison` and return it.
 
@@ -110,8 +140,8 @@ def write_verdict(
         eval_version=comparison.version,
         baseline=baseline.as_posix(),
         candidate=candidate.as_posix(),
-        models=dict(models),
-        fingerprint=compute_verdict_fingerprint(root, setup, models),
+        encoders=dict(encoders),
+        fingerprint=compute_verdict_fingerprint(root, setup, encoders),
         criteria=tuple(
             CriterionRecord(
                 name=criterion.name,
@@ -144,7 +174,7 @@ def check_verdicts(root: Path) -> tuple[str, ...]:
 
     A verdict no longer matches when its setup file or the file of an index spec changed,
     or when it names another setup than its file, as a copy of the verdict of another setup
-    would. The models count as the verdict recorded them, because only the manifests of the
+    would. The encoders count as the verdict recorded them, because only the manifests of the
     builds in the database know them. Each problem names the verdict file and the command
     that runs the regression again. Setups without a verdict file are not checked.
     """
@@ -171,7 +201,7 @@ def check_verdicts(root: Path) -> tuple[str, ...]:
             problems.append(f"{name}: the verdict of {verdict.setup}, run {command}")
             continue
         try:
-            fingerprint = compute_verdict_fingerprint(root, setup, verdict.models)
+            fingerprint = compute_verdict_fingerprint(root, setup, verdict.encoders)
         except ConfigurationError as err:
             problems.append(f"{name}: {err}, run {command}")
             continue
