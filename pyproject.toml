@@ -207,6 +207,8 @@ layers = [
     "overview | explanations | maps",
     "search",
     "indexes",
+    # The files of the jobs on the cluster, which an index build may read.
+    "cluster_jobs",
     "catalog | harvest | texts | models",
     # Every interface defines its kind here, and every part has a model of parameters.
     # The database is a boundary that every layer above may use.
