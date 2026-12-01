@@ -30,6 +30,7 @@ from explorer.cluster_jobs.shards import (
     ShardText,
     TextKey,
     VectorOrigin,
+    delete_partial_vectors,
     find_shard_vectors,
     read_shard,
     write_shard_vectors,
@@ -115,6 +116,8 @@ def embed_shards(
     folder = run_folder / OUTPUT
     folder.mkdir(exist_ok=True)
     with _claim(folder, numbers, origin):
+        if deleted := delete_partial_vectors(folder, numbers):
+            counts["partial_files_deleted"] += deleted
         for number in numbers:
             shard = manifest.shards[number]
             done = find_shard_vectors(folder, number)

@@ -258,6 +258,21 @@ def read_shard_vectors(folder: Path, number: int) -> tuple[ShardVectors, Vectors
     return description, (vectors / norms).astype(np.float32)
 
 
+def delete_partial_vectors(folder: Path, numbers: range) -> int:
+    """Delete the temporary files that killed runs left for the shards `numbers`.
+
+    Only a run that has claimed `numbers` may call it, because another run could be writing
+    them. It returns the number of deleted files.
+    """
+    deleted = 0
+    for path in folder.glob("*.part"):
+        number = path.name.partition(".")[0]
+        if number.isascii() and number.isdigit() and int(number) in numbers:
+            path.unlink(missing_ok=True)
+            deleted += 1
+    return deleted
+
+
 def _read_description(path: Path) -> ShardVectors:
     try:
         return ShardVectors.model_validate_json(path.read_bytes())

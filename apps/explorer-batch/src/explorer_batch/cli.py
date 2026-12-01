@@ -213,5 +213,5 @@ def _exit(code: int, message: str) -> NoReturn:
     sys.exit(code)
 
 
-# At the end and not at the top: the group takes `_start_command`, defined above.
-app.add_typer(build_embed_app(_start_command), name="embed")
+# At the end and not at the top: the group takes the functions defined above.
+app.add_typer(build_embed_app(_start_command, _configure_logging), name="embed")

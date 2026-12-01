@@ -406,3 +406,18 @@ def test_origin_without_torch_names_no_torch(
 
     monkeypatch.setattr(importlib.metadata, "version", missing)
     assert find_origin({}, tmp_path).torch is None
+
+
+def test_temporary_files_of_killed_runs_are_deleted_only_in_the_claimed_range(
+    tmp_path: Path,
+) -> None:
+    manifest = _export(tmp_path)
+    (tmp_path / "out").mkdir()
+    inside = tmp_path / "out" / "00001.npy.123.part"
+    outside = tmp_path / "out" / "00005.json.9.part"
+    inside.write_bytes(b"half")
+    outside.write_bytes(b"half")
+    _, counts = _embed(tmp_path, manifest, range(3))
+    assert counts["partial_files_deleted"] == 1
+    assert not inside.exists()
+    assert outside.exists()

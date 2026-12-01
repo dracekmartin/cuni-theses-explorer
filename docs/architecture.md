@@ -790,9 +790,9 @@ The job scripts for SLURM lie in `apps/explorer-batch/slurm/`, and
 [cluster.md](cluster.md) describes the environment that they run in on the MFF cluster.
 The subpackage `explorer.cluster_jobs` reads and writes the files of the jobs. Each run of
 a job has a folder whose `in/` holds the shards of texts to embed and their manifest.
-`explorer-batch embed export` writes them from the chunks of one chunking. A job writes the
-vectors of each shard into `out/`, with the job and the node that embedded them and the
-models of its GPUs.
+`explorer-batch embed export` writes them from the chunks of one chunking. A job with
+`explorer-batch embed run` writes the vectors of each shard into `out/`, with the job and
+the node that embedded them and the models of its GPUs.
 
 #### Open
 

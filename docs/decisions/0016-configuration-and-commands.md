@@ -1,6 +1,7 @@
 # 0016: Configuration and commands
 
-Date: 2026-11-16, the terminal client added on 2026-12-01. Status: accepted.
+Date: 2026-11-16, the terminal client and the embedding job on the cluster added on
+2026-12-01. Status: accepted.
 
 ## Context
 
@@ -81,6 +82,17 @@ Commands:
   without subcommands and without a main callback. It exits with 2 for a wrong address or
   a query that the API refuses, with 75 when the API does not answer or answers 502, 503
   or 504, and with 1 when the API answers with another status or a body it cannot read.
+- `explorer-batch embed run` runs as a job on the cluster, which has no database
+  (decision 0005). It reads no deployment configuration and no secret: the encoder comes
+  from the manifest of the export, the device from its option `--device`. Its run is
+  recorded in the description of each shard that it embeds, not in the catalog. The rule
+  that two runs of the same command never overlap becomes a rule over shards: a run
+  claims its range of shards with a file. A run that finds a claim of another run on one
+  of its shards exits with 75, except a claim of an earlier start of the same job, which
+  SLURM returned to the queue, and which the run takes over. A claim that a killed job
+  left behind stays until a person deletes it, so the job script runs the command again
+  only a few times. The rest holds as for the other batch commands, with the shard as the
+  unit.
 
 ## Consequences
 
