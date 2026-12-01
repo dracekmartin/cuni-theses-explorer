@@ -944,6 +944,14 @@ mixes two index builds. The command `explorer-eval run --setup <setup> --eval-ve
 Ctrl+C set the stop flag of `explorer.stopping`: the run finishes the query in progress, and
 when queries remain, the command exits with 75 and continues when it runs again.
 
+The command `explorer-eval compare` compares the runs of two results files that
+`eval/score.py` scored for one version. It passes when the means of MRR@10 and of nDCG@10
+differ by at most 0.01, the paired randomization tests of `eval/compare_runs.py` test at
+least one query each and find no significant difference, and the mean rank-biased overlap
+of the two rankings of a query is at least 0.9. It exits with 1 when a criterion fails.
+Two builds of one index spec are interchangeable when their runs pass, and these are also
+the criteria of the regression of a setup against experiment 05.
+
 ### 5.5 An overview
 
 ![Runtime of an overview](diagrams/runtime-overview.svg)

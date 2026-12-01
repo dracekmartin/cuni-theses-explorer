@@ -1,4 +1,4 @@
-"""The commands of explorer-eval, which run search setups over the evaluation set.
+"""The commands of explorer-eval, which run setups over the evaluation set and compare runs.
 
 `create_app` takes the function that opens the platform wrapper of a setup, so the commands
 never load a setup, a model or an index themselves. The tests give them a platform over the
@@ -14,6 +14,7 @@ import typer
 
 from explorer.search.platform import PlatformWrapper
 from explorer.stopping import EXIT_LATER, StopFlag, stop_on_signals
+from explorer_eval.comparison import compare_results
 from explorer_eval.runs import RunFiles, evaluate_setup, read_queries
 
 type PlatformOpener = Callable[[str], AbstractContextManager[PlatformWrapper]]
@@ -44,10 +45,7 @@ def create_app(open_platform: PlatformOpener, root: Path) -> typer.Typer:
         SIGTERM or Ctrl+C before the last query ends the command with 75, and the same command
         then continues the run.
         """
-        if not (root / "eval").is_dir():
-            raise typer.BadParameter(
-                f"{root.resolve()} has no folder eval, it is not the root of the repository"
-            )
+        _check_root(root)
         files = RunFiles.for_setup(root, eval_version, setup)
         queries = read_queries(files.queries)
         stop = StopFlag()
@@ -59,4 +57,43 @@ def create_app(open_platform: PlatformOpener, root: Path) -> typer.Typer:
             raise typer.Exit(EXIT_LATER)
         typer.echo(f"wrote {files.run} and {files.results}")
 
+    @app.command("compare")
+    def compare(
+        baseline: Annotated[
+            Path,
+            typer.Argument(
+                help="The results file of the baseline, such as"
+                " experiments/05-search-v1/results/bge-m3-semantic.json."
+            ),
+        ],
+        candidate: Annotated[
+            Path, typer.Argument(help="The results file that is compared with the baseline.")
+        ],
+        eval_version: Annotated[
+            str, typer.Option(help="The version that eval/score.py scored both files for.")
+        ],
+    ) -> None:
+        """Compare the runs of two scored results files by the criteria of a regression.
+
+        Prints each criterion and exits with 1 when one fails, so it also tells whether two
+        builds of one index spec rank alike.
+        """
+        _check_root(root)
+        comparison = compare_results(root, eval_version, baseline, candidate)
+        for criterion in comparison.criteria:
+            value = "none" if criterion.value is None else f"{criterion.value:.6g}"
+            queries = "" if criterion.queries is None else f" over {criterion.queries} queries"
+            verdict = "pass" if criterion.passed else "FAIL"
+            typer.echo(f"{criterion.name}: {value}{queries} {verdict}")
+        typer.echo("the runs rank alike" if comparison.passed else "a criterion failed")
+        if not comparison.passed:
+            raise typer.Exit(1)
+
     return app
+
+
+def _check_root(root: Path) -> None:
+    if not (root / "eval").is_dir():
+        raise typer.BadParameter(
+            f"{root.resolve()} has no folder eval, it is not the root of the repository"
+        )

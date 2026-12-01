@@ -1,6 +1,7 @@
 """The fake search and a synthetic evaluation set that the tests of explorer-eval run."""
 
 import json
+import shutil
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
@@ -100,12 +101,18 @@ def platform(platform_over: PlatformFactory) -> PlatformWrapper:
 
 @pytest.fixture
 def new_root(tmp_path: Path) -> RootFactory:
-    """Return a function that makes a folder like the root of the repository, with v1."""
+    """Return a function that makes a folder like the root of the repository, with v1.
+
+    The folder `eval/` holds copies of the scripts that score and compare runs, which find
+    the evaluation set next to themselves.
+    """
 
     def build(name: str) -> Path:
         root = tmp_path / name
         version = root / "eval" / "v1"
         version.mkdir(parents=True)
+        for script in ("compare.py", "compare_runs.py", "metrics.py", "score.py"):
+            shutil.copy(REPOSITORY / "eval" / script, root / "eval" / script)
         lines = [json.dumps(query, ensure_ascii=False) for query in _QUERIES]
         (version / "queries.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
         (version / "qrels.txt").write_text("\n".join(_QRELS) + "\n", encoding="utf-8")
