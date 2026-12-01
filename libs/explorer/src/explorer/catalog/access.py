@@ -1,4 +1,4 @@
-"""What DSpace publishes of a thesis: from the fields of a record, and now in the catalog."""
+"""The access status of a thesis: computed from the fields of a record, read from the catalog."""
 
 from collections.abc import Collection
 
@@ -15,7 +15,8 @@ from explorer.domain import (
     find_body_file,
 )
 
-# Fields that change with access. A change in them makes no new version.
+# The fields of the metadata that change with access. `hash_content` leaves them out, so
+# a change in them makes no new version.
 ACCESS_FIELDS = frozenset({"uk.file-availability", "uk.embargo.reason", "dc.date.embargoEndDate"})
 _OPEN = "open access"
 # `uk.file-availability`: V means public, P public with some annexes locked, VUK for
@@ -26,6 +27,8 @@ _PUBLIC_AVAILABILITY = frozenset({"V", "P"})
 def access_status(record: ThesisRecord) -> AccessStatus:
     """Return whether DSpace publishes the text of a record or only its metadata.
 
+    The text is public when `uk.file-availability` is missing, V or P, and the access of the
+    body file, or else of the record, is missing or `open access`.
     A value of availability that the catalog does not know locks the text, so a new kind of
     restriction in DSpace does not publish anything.
     """
@@ -40,7 +43,12 @@ def access_status(record: ThesisRecord) -> AccessStatus:
 
 
 def read_access_fields(record: ThesisRecord) -> dict[str, object]:
-    """Return the fields of a record that decide its access, for the catalog to keep."""
+    """Return the fields of a record about its access, as the catalog stores them in JSON.
+
+    For example `{"drm": "open access", "file_availability": "V", "embargo_reason": null,
+    "embargo_end": null, "files": {"2": "open access"}}`, where `files` maps the sequence
+    number of a file to its own access and leaves out a file without one.
+    """
     return {
         "drm": record.access,
         "file_availability": record.first("uk.file-availability"),

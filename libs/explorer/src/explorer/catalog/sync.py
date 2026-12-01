@@ -1,10 +1,14 @@
 """Synchronization of the catalog with DSpace: changed records, withdrawals and snapshots.
 
-A harvest covers the records changed since a time, or every record in a full harvest.
+A harvest reads the records changed since a time, or every record in a full harvest.
 Each page of records goes into one transaction together with the position of its
 set, so a run that stops or dies continues with the next page. A full harvest then
 withdraws the theses that OAI no longer lists. It also checks the pages of the theses in
-scope, because a removed thesis can stay in OAI while its page answers 404.
+scope, because a removed thesis can stay in OAI while its page answers 404. A finished
+harvest writes a snapshot with the numbers of theses by status. Before the first snapshot
+the catalog may hold only some of the theses, so a reader that deletes what the catalog
+does not name waits for it (`find_latest_snapshot`), and an index build records the id of
+the newest snapshot in its manifest.
 """
 
 import logging
@@ -32,7 +36,11 @@ _PAGE_GONE = "page gone"
 
 
 class RecordSource(Protocol):
-    """What synchronization reads from DSpace, as the client in `explorer.harvest.dspace` does."""
+    """The source of the records for `synchronize`, in practice `DspaceClient`.
+
+    An import contract keeps `explorer.catalog` from importing `explorer.harvest`, so the
+    catalog names only the methods that it calls.
+    """
 
     def fetch_server_time(self) -> datetime:
         """Return the time of DSpace, where the next harvest of changes starts."""
@@ -69,12 +77,13 @@ def synchronize(
     since: datetime | None = None,
     scope: Collection[ThesisId] | None = None,
 ) -> bool:
-    """Bring the catalog in step with DSpace. Return False when `stopping` ended the run early.
+    """Bring the catalog in step with DSpace and return False when `stopping` ended the run early.
 
     The run continues an unfinished harvest unless `since` asks for a new start or `full`
     for a full harvest. Without `since`, a new harvest starts where the last finished one
     ended, and the first one reads everything. A full harvest checks the pages of the
-    theses in `scope`, or of every thesis without it. `counts` grows with what the run did.
+    theses in `scope`, or of every thesis without it. `counts` gets a key for each kind of
+    work and change of the run, such as `pages`, `new_versions` or `withdrawn`.
     """
     if full and since is not None:
         raise ValueError("a full harvest reads every record, it takes no since")
@@ -111,7 +120,10 @@ def _start_or_continue_harvest(
         " WHERE finished_run IS NULL AND NOT abandoned ORDER BY id DESC LIMIT 1"
     ).fetchone()
     unfinished = None if row is None else _Harvest(row[0], row[1] == "full", row[2])
-    # A full harvest covers a harvest of changes too, so it never gives way to one.
+    # A full harvest reads every record, the changed ones too, so an unfinished full harvest
+    # also serves a run that asks for changes, and a new harvest would read its pages again.
+    # A harvest of changes cannot serve a full run, which replaces it. A run with `since`
+    # asks for a new window, so it always starts anew.
     if unfinished is not None and since is None and (unfinished.full or not full):
         _logger.info("continuing harvest %d", unfinished.id)
         return unfinished
@@ -128,7 +140,7 @@ def _start_or_continue_harvest(
             connection.execute(
                 "UPDATE catalog.harvests SET abandoned = true WHERE id = %s", (unfinished.id,)
             )
-            _logger.info("harvest %d gives way to a new one", unfinished.id)
+            _logger.info("harvest %d is abandoned for a new one", unfinished.id)
         inserted = connection.execute(
             "INSERT INTO catalog.harvests (kind, since, until, started_run)"
             " VALUES (%s, %s, %s, %s) RETURNING id",
@@ -173,7 +185,8 @@ def _read_set(
     set_spec, token, size = position.set_spec, position.token, position.size
     while not stopping():
         page = source.fetch_records(set_spec, harvest.since, token)
-        # A token holds an offset, so a list that lost records skips as many after it.
+        # The token is an offset into the list. When records drop out of the list, continuing
+        # from the offset would skip as many records, so the set is read again from the start.
         if token is not None and size is not None and page.size is not None and page.size < size:
             _logger.warning(
                 "set %s shrank from %d records to %d, reading it again", set_spec, size, page.size
@@ -251,7 +264,8 @@ def _save_record(
     connection.execute(
         "UPDATE catalog.theses SET current_version = %s, datestamp = %s, collection = %s,"
         " access = %s, access_fields = %s, listed_in = COALESCE(%s, listed_in),"
-        # Only the page decides about a thesis whose page is gone.
+        # A record in OAI brings back a thesis that OAI had deleted or stopped listing, but
+        # not one whose page is gone: only a check of its page brings that one back.
         " withdrawn = CASE WHEN withdrawn = %s THEN withdrawn END"
         " WHERE id = %s",
         (
