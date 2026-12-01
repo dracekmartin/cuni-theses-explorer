@@ -12,6 +12,7 @@ from explorer.search.aggregate import rank_by_best_chunk
 from explorer.search.analysis import QueryAnalyzer
 from explorer.search.builds import DenseIndex
 from explorer.search.candidates import ChunkRanking, RankedUnit, Ranking, ThesisRanking
+from explorer.search.dense import rank_nearest_chunks
 from explorer.search.query import Query
 from explorer.search.steps import STEP, Step
 from explorer.testing import fake_encoder
@@ -66,10 +67,14 @@ def _inputs(step: Step, chunks: ChunkRanking) -> list[Ranking]:
     return [chunks if unit is RankedUnit.CHUNKS else theses for unit in _input_units(step)]
 
 
+def _nearest(index: FakeDenseIndex, vector: Vector, count: int) -> ChunkRanking:
+    return rank_nearest_chunks(index.find_nearest(vector, count))
+
+
 def _run(step: Step, text: str = "sluneční energie v bateriích") -> Ranking:
     query = _query(text)
     vector: Vector = query.find_embedding(FAKE_ENCODER)
-    return step.run(query, _inputs(step, _INDEX.find_nearest(vector, 6)), _indexes(step))
+    return step.run(query, _inputs(step, _nearest(_INDEX, vector, 6)), _indexes(step))
 
 
 def test_step_returns_what_it_declares(step: Step) -> None:
@@ -114,7 +119,7 @@ def test_step_reads_only_the_embeddings_of_its_indexes(step: Step) -> None:
     other = EncoderSpec(FAKE_ENCODER.name, {"dimension": 32})
     index = FakeDenseIndex(SAMPLE_CHUNKS, encoder=other)
     inputs = _inputs(
-        step, index.find_nearest(_query("sluneční energie", [other]).find_embedding(other), 6)
+        step, _nearest(index, _query("sluneční energie", [other]).find_embedding(other), 6)
     )
     indexes = _indexes(step, index)
     query = _query("sluneční energie", [index.encoder for index in indexes.values()])
@@ -123,7 +128,7 @@ def test_step_reads_only_the_embeddings_of_its_indexes(step: Step) -> None:
 
 def test_theses_keep_the_chunks_behind_them() -> None:
     ranking = rank_by_best_chunk(
-        _INDEX.find_nearest(_query("pivovarnictví").find_embedding(FAKE_ENCODER), 9)
+        _nearest(_INDEX, _query("pivovarnictví").find_embedding(FAKE_ENCODER), 9)
     )
     assert isinstance(ranking, ThesisRanking)
     assert all(t.chunks and t.chunks[0].score == t.score for t in ranking.candidates)

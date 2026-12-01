@@ -1,8 +1,9 @@
 """`load_setup`, which builds the searcher, encoders, detector and fingerprint of a setup.
 
 The fingerprint records what a result came from: the settings of the searcher and of the
-language detector of the queries with their defaults, and the id and snapshot of each index
-build that the searcher reads. A new build of an index spec therefore gives a new
+language detector of the queries with their defaults, and the id and revision of each index
+build that the searcher reads when the setup loads. A setup loaded after a new build of an
+index spec, or after a run that changed the entries of a build, therefore has a new
 fingerprint, and a renamed setup keeps the old one.
 """
 
@@ -14,9 +15,11 @@ from pathlib import Path
 
 from explorer.config import load_toml
 from explorer.domain import ConfigurationError
+from explorer.indexes.builds import IndexBuild
 from explorer.models.embedding import EmbeddingProvider, EncoderCache
+from explorer.models.reference import check_reference_outputs
 from explorer.registry import Registry
-from explorer.search.builds import CurrentBuilds, IndexBuild
+from explorer.search.builds import CurrentBuilds
 from explorer.search.pipeline import PipelineSearcher, SetupFile
 from explorer.search.searcher import Searcher
 from explorer.texts.languages import LANGUAGE, LanguageDetector
@@ -40,15 +43,18 @@ def load_setup(
     """Return the setup in the file `path` with its searcher, encoders, detector and fingerprint.
 
     The searcher keeps the builds that were current when it loaded. A newer build reaches
-    it only when the setup loads again, under a new fingerprint. `encoders` creates each
+    it only when the setup loads again, under a new fingerprint. A run of the builder on one
+    of those builds changes the entries that the searcher reads at once, and its revision
+    reaches the fingerprint when the setup loads again. `encoders` creates each
     encoder once, so setups whose indexes name the same encoder with the same parameters
-    share one instance.
+    share one instance. The encoder of each index has to give the reference outputs of its
+    build, so a query is never embedded by another model than the chunks.
 
     Raises:
         ConfigurationError: The file cannot be read or does not fit `SetupFile`, its `name`
             differs from the name of the file, the searcher refuses it, the encoder of an
-            index is unknown or has wrong parameters, or the language detector is unknown or
-            has wrong parameters.
+            index is unknown, has wrong parameters or does not give the reference outputs of
+            the build, or the language detector is unknown or has wrong parameters.
     """
     setup = load_toml(path, SetupFile)
     if setup.name != path.stem:
@@ -60,8 +66,12 @@ def load_setup(
         checked = factory.check(table.params, "[query_language]")
         detector = factory.create(table.params, "[query_language]")
         searcher = PipelineSearcher(setup, registry, builds)
-        indexes = searcher.indexes.values()
-        built = {index.encoder.key: encoders.get(index.encoder) for index in indexes}
+        built: dict[str, EmbeddingProvider] = {}
+        for name, index in searcher.indexes.items():
+            encoder = encoders.get(index.encoder)
+            source = f"the encoder of index {name} at build {index.index_build.build_id}"
+            check_reference_outputs(encoder, index.reference_outputs, source)
+            built[index.encoder.key] = encoder
     except ConfigurationError as err:
         raise ConfigurationError(f"{path}: {err}") from err
     settings = {
@@ -74,16 +84,18 @@ def load_setup(
 
 
 def compute_fingerprint(settings: Mapping[str, object], builds: Mapping[str, IndexBuild]) -> str:
-    """Return 16 hexadecimal digits of SHA-256 over `settings` and the id and snapshot of `builds`.
+    """Return 16 hexadecimal digits of SHA-256 over `settings` and the id and revision of `builds`.
 
-    The JSON under the hash has its keys sorted, so the order of the mappings does not
-    change the fingerprint. The name of the setup stays out, because a setup renamed without
-    other changes gives the same results.
+    The revision changes with every run that changes the entries of a build, and the
+    snapshot of the catalog does not describe them, because the chunks lag behind the
+    catalog. The JSON under the hash has its keys sorted, so the order of the mappings does
+    not change the fingerprint. The name of the setup stays out, because a setup renamed
+    without other changes gives the same results.
     """
     content = {
         "settings": settings,
         "indexes": {
-            name: {"build": build.build_id, "snapshot": build.snapshot}
+            name: {"build": build.build_id, "revision": build.revision}
             for name, build in builds.items()
         },
     }

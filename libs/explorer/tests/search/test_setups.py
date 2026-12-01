@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import cast
 
@@ -8,12 +8,14 @@ from hypothesis import strategies as st
 
 from explorer.config import ConfigModel
 from explorer.domain import ConfigurationError, Language
+from explorer.indexes.builds import IndexBuild
 from explorer.models.embedding import EncoderCache
+from explorer.models.reference import ReferenceOutputs, compute_reference_outputs
 from explorer.registrations import builtin_registry
 from explorer.registry import Factory, Registry
 from explorer.search.analysis import QueryAnalyzer
-from explorer.search.builds import IndexBuild
 from explorer.search.setups import LoadedSetup, compute_fingerprint, load_setup
+from explorer.testing import fake_encoder
 from explorer.testing.fake_index import (
     FAKE_ENCODER,
     SAMPLE_CHUNKS,
@@ -123,15 +125,44 @@ def test_name_that_differs_from_the_file_is_refused(tmp_path: Path) -> None:
         _load(_write(tmp_path, "test", file_name="other"))
 
 
+def _other_dimension() -> ReferenceOutputs:
+    return compute_reference_outputs(fake_encoder.FACTORY.create({"dimension": 32}, "test"))
+
+
+def _other_vectors() -> ReferenceOutputs:
+    encoder = fake_encoder.FACTORY.create(FAKE_ENCODER.params, "test")
+    outputs = compute_reference_outputs(encoder).outputs
+    vectors = [output.vector for output in outputs]
+    shifted = vectors[1:] + vectors[:1]
+    return ReferenceOutputs(
+        outputs=tuple(
+            output.model_copy(update={"vector": vector})
+            for output, vector in zip(outputs, shifted, strict=True)
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    "reference", [_other_dimension, _other_vectors], ids=["dimension", "vectors"]
+)
+def test_encoder_that_does_not_give_the_reference_outputs_of_the_build_is_refused(
+    tmp_path: Path, reference: Callable[[], ReferenceOutputs]
+) -> None:
+    # As after an upgrade of the library of a model, which changes the vectors it gives.
+    index = FakeDenseIndex(SAMPLE_CHUNKS, reference_outputs=reference())
+    with pytest.raises(ConfigurationError, match=r"test\.toml: the encoder of index chunks\.fake"):
+        _load(_write(tmp_path, "test"), FakeCurrentBuilds({"chunks.fake": index}))
+
+
 def test_error_in_a_step_names_the_file(tmp_path: Path) -> None:
     with pytest.raises(ConfigurationError, match=r"test\.toml: the index 'chunks.fake' has no"):
         _load(_write(tmp_path, "test"), FakeCurrentBuilds({}))
 
 
-def test_fingerprint_changes_with_the_settings_and_the_snapshot(tmp_path: Path) -> None:
+def test_fingerprint_changes_with_the_settings_and_the_revision(tmp_path: Path) -> None:
     base = _load(_write(tmp_path, "base")).fingerprint
     deeper = _load(_write(tmp_path, "deeper", depth=100)).fingerprint
-    later = FakeDenseIndex(SAMPLE_CHUNKS, IndexBuild("fake-build-1", "fake-snapshot-2"))
+    later = FakeDenseIndex(SAMPLE_CHUNKS, IndexBuild(build_id=1, revision=2))
     updated = _load(_write(tmp_path, "updated"), FakeCurrentBuilds({"chunks.fake": later}))
     assert len({base, deeper, updated.fingerprint}) == 3
 
@@ -140,7 +171,7 @@ def test_setup_reads_the_build_it_loaded_with_until_it_loads_again(tmp_path: Pat
     builds = FakeCurrentBuilds({"chunks.fake": sample_index()})
     path = _write(tmp_path, "test")
     loaded = _load(path, builds)
-    newer = IndexBuild("fake-build-2", "fake-snapshot-2")
+    newer = IndexBuild(build_id=2, revision=1)
     builds.publish("chunks.fake", FakeDenseIndex([FakeChunk(99, "fake-0099", "energie")], newer))
     query = QueryAnalyzer(loaded.encoders, loaded.language_detector).analyze(
         "sluneční energie", None
@@ -177,12 +208,15 @@ def _reversed(value: object) -> object:
 
 @given(
     st.dictionaries(st.text(max_size=4), _JSON, max_size=5),
-    st.dictionaries(st.text(max_size=4), st.text(max_size=4), max_size=3),
+    st.dictionaries(st.text(max_size=4), st.integers(min_value=1), max_size=3),
 )
 def test_fingerprint_does_not_depend_on_the_order_of_keys(
-    settings: dict[str, object], snapshots: dict[str, str]
+    settings: dict[str, object], revisions: dict[str, int]
 ) -> None:
-    builds = {name: IndexBuild(f"build-{name}", snapshot) for name, snapshot in snapshots.items()}
+    builds = {
+        name: IndexBuild(build_id=number, revision=revision)
+        for number, (name, revision) in enumerate(revisions.items(), start=1)
+    }
     turned = {name: builds[name] for name in reversed(list(builds))}
     flipped = cast("dict[str, object]", _reversed(settings))
     assert compute_fingerprint(settings, builds) == compute_fingerprint(flipped, turned)

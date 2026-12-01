@@ -4,10 +4,10 @@ A regression runs a setup on a version of the evaluation set and compares its ru
 run of a baseline, such as the setup of experiment 05 that the setup was rewritten from, by
 the criteria of `explorer_eval.comparison`. The verdict `config/setups/<setup>.verdict.json`
 records the criteria and a fingerprint of what decides the ranking: the setup file, the
-files of its index specs, and the model and revision that embedded each index build. Index
-builds and snapshots stay out of the fingerprint, so a check without a database computes it
-again from the files and the models that the verdict records. A setup file or an index spec
-changed after the regression then no longer matches the verdict.
+files of its index specs, and the model and revision that embedded each index build. The ids
+and revisions of index builds stay out of the fingerprint, so a check without a database
+computes it again from the files and the models that the verdict records. A setup file or
+an index spec changed after the regression then no longer matches the verdict.
 """
 
 import hashlib

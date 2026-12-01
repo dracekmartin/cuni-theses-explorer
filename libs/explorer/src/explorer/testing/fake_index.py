@@ -1,21 +1,23 @@
 """Fake index builds for tests, with chunks written by hand and vectors from the fake encoder.
 
-They implement the temporary interfaces of `explorer.search.builds` in memory, so a search
-runs without PostgreSQL. `FakeDenseIndex` compares the query with every chunk, so its
-results are exact.
+They implement the interfaces of `explorer.search.builds` in memory, so a search runs
+without PostgreSQL. `FakeDenseIndex` compares the query with every chunk, so its results
+are exact.
 """
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from explorer.domain import ChunkId, ConfigurationError, ThesisId, Version
+from explorer.indexes.builds import IndexBuild
+from explorer.indexes.dense import NearestChunk
 from explorer.models.embedding import EncoderSpec, Vector
-from explorer.search.builds import IndexBuild
-from explorer.search.candidates import ChunkRanking, ChunkSource, ScoredChunk
+from explorer.models.reference import ReferenceOutputs, compute_reference_outputs
+from explorer.search.candidates import ChunkSource
 from explorer.testing import fake_encoder
 
 FAKE_ENCODER = EncoderSpec("embed.fake-hash.v1", {"dimension": 64})
-FAKE_BUILD = IndexBuild("fake-build-1", "fake-snapshot-1")
+FAKE_BUILD = IndexBuild(build_id=1, revision=1)
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,13 +32,18 @@ class FakeChunk:
 
 
 class FakeDenseIndex:
-    """A dense index in memory over the chunks that a test gives."""
+    """A dense index in memory over the chunks that a test gives.
+
+    Its reference outputs are those of the fake encoder, unless the test gives others, such
+    as those of a build made with another dimension.
+    """
 
     def __init__(
         self,
         chunks: Sequence[FakeChunk],
         index_build: IndexBuild = FAKE_BUILD,
         encoder: EncoderSpec = FAKE_ENCODER,
+        reference_outputs: ReferenceOutputs | None = None,
     ) -> None:
         if encoder.name != FAKE_ENCODER.name:
             # A query embedded by another model would not match the fake vectors of the chunks.
@@ -46,6 +53,9 @@ class FakeDenseIndex:
         self._encoder = encoder
         provider = fake_encoder.FACTORY.create(encoder.params, "the fake index")
         self._vectors = provider.embed_chunks([chunk.text for chunk in self._chunks])
+        if reference_outputs is None:
+            reference_outputs = compute_reference_outputs(provider)
+        self._reference_outputs = reference_outputs
 
     @property
     def index_build(self) -> IndexBuild:
@@ -55,11 +65,15 @@ class FakeDenseIndex:
     def encoder(self) -> EncoderSpec:
         return self._encoder
 
-    def find_nearest(self, vector: Vector, count: int) -> ChunkRanking:
+    @property
+    def reference_outputs(self) -> ReferenceOutputs:
+        return self._reference_outputs
+
+    def find_nearest(self, vector: Vector, count: int) -> tuple[NearestChunk, ...]:
         # The fake encoder returns vectors of length 1, so the dot product is the cosine.
         scores = self._vectors @ vector
-        return ChunkRanking.from_chunks(
-            ScoredChunk(
+        found = [
+            NearestChunk(
                 ChunkId(chunk.chunk_id),
                 ThesisId(chunk.thesis_id),
                 Version(chunk.version),
@@ -67,7 +81,8 @@ class FakeDenseIndex:
                 float(score),
             )
             for chunk, score in zip(self._chunks, scores, strict=True)
-        ).keep_best(count)
+        ]
+        return tuple(sorted(found, key=lambda chunk: (-chunk.score, chunk.chunk_id))[:count])
 
 
 SAMPLE_CHUNKS = (

@@ -1,6 +1,9 @@
 # 0006: Search core with replaceable searchers
 
-Date: 2026-11-03, plugins dropped on 2026-11-16. Status: accepted.
+Date: 2026-11-03, plugins dropped on 2026-11-16. Status: accepted. Since 2026-12-01 the
+fingerprint records the revision of each index build instead of a snapshot of the catalog,
+because the chunks of a build lag behind the catalog and the revision changes with its
+entries.
 
 ## Context
 

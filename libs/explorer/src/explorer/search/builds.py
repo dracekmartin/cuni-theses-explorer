@@ -1,27 +1,22 @@
-"""Temporary interfaces through which the search reads index builds.
+"""The interfaces through which the search reads index builds.
 
 An index spec, such as `chunks-1000.bge-m3`, can have several builds, and one of them is
 the current one. A searcher looks up the current build of each of its specs once, when its
-setup loads, and keeps that build until the setup loads again.
+setup loads, and keeps that build until the setup loads again. A run of the builder on
+the same build changes the entries that the searcher reads at once, while the revision
+that the fingerprint records changes only when the setup loads again.
 
-Only the fake index in `explorer.testing` implements these interfaces. The search will
-read real builds from PostgreSQL through `explorer.indexes` instead.
+`explorer.indexes.current` and `explorer.indexes.dense` implement them over PostgreSQL, and
+`explorer.testing.fake_index` in memory, so a search runs in a test without a database.
 """
 
-from dataclasses import dataclass
+from collections.abc import Sequence
 from typing import Protocol
 
+from explorer.indexes.builds import IndexBuild
+from explorer.indexes.dense import NearestChunk
 from explorer.models.embedding import EncoderSpec, Vector
-from explorer.search.candidates import ChunkRanking
-
-
-@dataclass(frozen=True, slots=True)
-class IndexBuild:
-    """The id of an index build and its snapshot, which the fingerprint of a setup records."""
-
-    build_id: str
-    # The snapshot of the catalog that the build was made from.
-    snapshot: str
+from explorer.models.reference import ReferenceOutputs
 
 
 class DenseIndex(Protocol):
@@ -29,7 +24,7 @@ class DenseIndex(Protocol):
 
     @property
     def index_build(self) -> IndexBuild:
-        """Return the build that holds these vectors."""
+        """Return the build and the revision of its entries, which the fingerprint records."""
         ...
 
     @property
@@ -37,8 +32,21 @@ class DenseIndex(Protocol):
         """Return the encoder that embedded the chunks, which has to embed the query too."""
         ...
 
-    def find_nearest(self, vector: Vector, count: int) -> ChunkRanking:
-        """Return at most `count` chunks, scored by the cosine of their vectors with `vector`."""
+    @property
+    def reference_outputs(self) -> ReferenceOutputs:
+        """Return the vectors that the encoder gave the reference texts for this build.
+
+        The encoder that embeds queries for the index has to give the same vectors, or
+        a query would land among chunks of another model.
+        """
+        ...
+
+    def find_nearest(self, vector: Vector, count: int) -> Sequence[NearestChunk]:
+        """Return at most `count` chunks with a high cosine with `vector`, the best first.
+
+        Of chunks with an equal score the lower chunk id comes first. An index may search
+        approximately, as HNSW does, and miss a chunk that a search of every entry returns.
+        """
         ...
 
 
@@ -49,6 +57,8 @@ class CurrentBuilds(Protocol):
         """Return the `DenseIndex` over the current build of the spec `name`.
 
         Raises:
-            ConfigurationError: The spec is unknown or has no finished build.
+            ConfigurationError: The spec has no finished build, or its current build cannot
+                be read as a dense index.
+            Unavailable: The index builds cannot be read now.
         """
         ...

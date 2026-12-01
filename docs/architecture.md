@@ -451,7 +451,8 @@ The package `explorer.search` holds the search core. Its modules on the critical
   it reads and the index specs it searches. It also says what it ranks, given what its
   inputs rank, so the loader can refuse a step that gets chunks where it needs theses.
 - `dense`: `source.dense.v1` returns the chunks nearest to the query in the current build of
-  an index spec, 200 by default as in experiment 05.
+  an index spec, 200 by default as in experiment 05. It turns the chunks that the index
+  finds into a ranking of chunks.
 - `aggregate`: `aggregate.best.v1` ranks each thesis by its best chunk.
 - `pipeline`: the setup file and `PipelineSearcher`. A setup file in `config/setups/` has
   a `name` equal to the name of the file, an `output` and the tables `[steps.<name>]`, as
@@ -466,15 +467,18 @@ The package `explorer.search` holds the search core. Its modules on the critical
   which looks up the current build of each of its index specs once, when the setup loads.
   A newer build reaches it when the setup loads again, under a new fingerprint. The loader
   takes the encoder of each index from the index and builds it through `EncoderCache`, so
-  setups whose indexes name the same encoder with the same parameters load it once. The
-  fingerprint is the first 16 hexadecimal digits of SHA-256 over the settings of the
-  searcher and of the detector with their defaults and the build and snapshot of each
-  index spec. The name of the setup stays out, so a renamed setup keeps its fingerprint. The fake index has no manifest, so the loader
-  does not compare reference outputs yet (section 7.8). That check comes with reading the
-  real index builds.
-- `builds`: temporary interfaces of the index builds that the search reads, implemented
-  only by the fake index in `explorer.testing.fake_index`. The search will read the builds
-  from PostgreSQL through `explorer.indexes`, next to the dense index builder.
+  setups whose indexes name the same encoder with the same parameters load it once. It
+  refuses an encoder that does not give the reference outputs in the manifest of the build
+  (section 7.8). The fingerprint is the first 16 hexadecimal digits of SHA-256 over the
+  settings of the searcher and of the detector with their defaults and the id and revision
+  of each index build. The name of the setup stays out, so a renamed setup keeps its
+  fingerprint.
+- `builds`: the interfaces of the index builds that the search reads.
+  `explorer.indexes.current` and `explorer.indexes.dense` implement them over PostgreSQL,
+  and `explorer.testing.fake_index` in memory, so a search runs in a test without
+  a database. A loaded setup keeps the build ids and revisions in its fingerprint until it
+  loads again, but a run of the builder on the same build changes the entries that the
+  search reads at once.
 - `analysis`: the query analyzer. The language detector of the setup gives a query Czech,
   English or no language with its confidence (section "Language" above), and the analyzer
   embeds the query once for each encoder of the setup.

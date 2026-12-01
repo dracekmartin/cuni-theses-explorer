@@ -5,15 +5,16 @@ It searches the current build of one index spec that the setup names, such as
 chunks of that build, so the step never compares vectors of two different models.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import override
 
 from pydantic import Field
 
 from explorer.config import ConfigModel
+from explorer.indexes.dense import NearestChunk
 from explorer.registry import Factory
 from explorer.search.builds import DenseIndex
-from explorer.search.candidates import RankedUnit, Ranking
+from explorer.search.candidates import ChunkRanking, ChunkSource, RankedUnit, Ranking, ScoredChunk
 from explorer.search.query import Query
 from explorer.search.steps import Step
 
@@ -54,7 +55,27 @@ class DenseSource(Step):
         self, query: Query, inputs: Sequence[Ranking], indexes: Mapping[str, DenseIndex]
     ) -> Ranking:
         index = indexes[self._params.index]
-        return index.find_nearest(query.find_embedding(index.encoder), self._params.depth)
+        nearest = index.find_nearest(query.find_embedding(index.encoder), self._params.depth)
+        return rank_nearest_chunks(nearest)
+
+
+def rank_nearest_chunks(chunks: Iterable[NearestChunk]) -> ChunkRanking:
+    """Return the chunks that a `DenseIndex` found as a ranking of the search.
+
+    Raises:
+        ValueError: A chunk comes from a source other than `body` or `metadata`.
+    """
+    return ChunkRanking.from_chunks(
+        ScoredChunk(chunk.chunk_id, chunk.thesis_id, chunk.version, _source(chunk), chunk.score)
+        for chunk in chunks
+    )
+
+
+def _source(chunk: NearestChunk) -> ChunkSource:
+    # The index keeps the source as text, and the search knows only these two.
+    if chunk.source == "body" or chunk.source == "metadata":
+        return chunk.source
+    raise ValueError(f"chunk {chunk.chunk_id} comes from the unknown source {chunk.source!r}")
 
 
 FACTORY = Factory(

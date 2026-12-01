@@ -101,9 +101,7 @@ def test_results_file_names_the_run_setup_and_index_builds(
     assert results["run"] == f"data/runs/explorer-eval/v1/{_SETUP}.run"
     assert results["fingerprint"] == platform.setup.fingerprint
     assert results["pipeline"]["output"] == "theses"
-    assert results["pipeline"]["indexes"] == {
-        "chunks-1000.bge-m3": {"build": "fake-build-1", "snapshot": "fake-snapshot-1"}
-    }
+    assert results["pipeline"]["indexes"] == {"chunks-1000.bge-m3": {"build": 1, "revision": 1}}
     assert results["cost"]["query_ms_median"] is not None
     assert list(results["cost"]["stage_ms_median"]) == [
         "analysis",

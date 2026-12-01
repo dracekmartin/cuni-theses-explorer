@@ -258,7 +258,7 @@ def _format_results(
 ) -> str:
     setup = platform.setup
     indexes = {
-        name: {"build": index.index_build.build_id, "snapshot": index.index_build.snapshot}
+        name: {"build": index.index_build.build_id, "revision": index.index_build.revision}
         for name, index in setup.searcher.indexes.items()
     }
     searched = [answer for answer in answers if not answer.refused]
