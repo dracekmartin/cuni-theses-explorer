@@ -166,6 +166,7 @@ dev = [
     "pytest==9.1.1",
     "pytest-timeout==2.4.0",
     "ruff==0.16.6",
+    "schemathesis==4.34.4",
 ]
 # The environment that produced the reported results of the experiments.
 experiments = [
