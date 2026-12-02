@@ -134,8 +134,9 @@ uv run explorer-batch --config config/deployment/dev.toml embed export config/in
 
 `in/` holds shards of 5,000 chunks (`--shard-size` changes it), each followed by the
 reference texts, and `manifest.json` with the chunking, the snapshot of the catalog, the
-encoder and the SHA-256 of every shard. The export checks the encoder of the spec in the
-registry first, so that a mistake there does not show only on the cluster. A stopped
+encoder and the SHA-256 of every shard. The export first checks the encoder of the spec in
+the registry. Like `index build --vectors`, it also refuses a spec that the deployment
+lists in `index_specs`. Both mistakes then show before the job on the cluster. A stopped
 export leaves no `in/` and exits with 75, and a run folder that has an `in/` already is
 refused. The export prints its counts only at the end.
 

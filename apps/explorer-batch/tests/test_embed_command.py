@@ -26,12 +26,19 @@ dimension = 16
 """
 
 
-def _config(tmp_path: Path, database: DatabaseConfig, scope: str | None = None) -> Path:
+def _config(
+    tmp_path: Path,
+    database: DatabaseConfig,
+    scope: str | None = None,
+    index_spec: Path | None = None,
+) -> Path:
     if scope is not None:
         (tmp_path / "scope.txt").write_text(scope, encoding="utf-8")
     path = tmp_path / "deployment.toml"
     path.write_text(
-        ('scope = "scope.txt"\n' if scope is not None else "") + "[database]\n"
+        ('scope = "scope.txt"\n' if scope is not None else "")
+        + (f'index_specs = ["{index_spec.name}"]\n' if index_spec is not None else "")
+        + "[database]\n"
         f'host = "{database.host}"\nport = {database.port}\n'
         f'name = "{database.name}"\nuser = "{database.user}"\n',
         encoding="utf-8",
@@ -133,6 +140,22 @@ def test_spec_with_an_encoder_the_registry_refuses_exits_with_78_before_the_expo
     config = _config(tmp_path, database)
     assert _run(monkeypatch, "--config", str(config), *arguments) == EXIT_CONFIGURATION
     assert message in capsys.readouterr().err
+    assert not (tmp_path / "run").exists()
+
+
+@pytest.mark.db
+def test_spec_that_the_deployment_builds_exits_with_78_before_the_export(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    database: DatabaseConfig,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    fill_chunks(database, FakeDspace([corpus_thesis(1)]), tmp_path / "files")
+    spec = _spec(tmp_path)
+    config = _config(tmp_path, database, index_spec=spec)
+    arguments = ["embed", "export", str(spec), str(tmp_path / "run")]
+    assert _run(monkeypatch, "--config", str(config), *arguments) == EXIT_CONFIGURATION
+    assert "the deployment builds index spec chunks.fake" in capsys.readouterr().err
     assert not (tmp_path / "run").exists()
 
 

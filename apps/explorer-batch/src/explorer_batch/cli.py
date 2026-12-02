@@ -25,7 +25,7 @@ from explorer.texts.chunking import load_chunking
 from explorer.texts.extractor import extract_texts
 from explorer.texts.storage import TextStorage
 from explorer_batch.batch import MainOptions, batch_run, configure_logging, start_command
-from explorer_batch.embed import build_embed_app
+from explorer_batch.embed import build_embed_app, check_spec_outside_deployment
 
 __all__ = ["EXIT_CONFIGURATION", "EXIT_LATER", "app", "main"]
 
@@ -158,16 +158,10 @@ def index_build(
     """
     deployment = start_command(ctx)
     stored = None if vectors is None else load_stored_vectors(vectors)
-    deployment_specs = [load_index_spec(path) for path in deployment.config.index_specs]
     if stored is None:
-        specs = deployment_specs
-    elif stored.spec.name in {spec.name for spec in deployment_specs}:
-        # Its build gets the vectors of the model in every run without --vectors.
-        raise ConfigurationError(
-            f"the deployment builds index spec {stored.spec.name} with its model,"
-            " export with an index spec of its own for vectors from the cluster"
-        )
+        specs = [load_index_spec(path) for path in deployment.config.index_specs]
     else:
+        check_spec_outside_deployment(deployment, stored.spec)
         specs = [stored.spec]
     if not specs:
         raise ConfigurationError("the deployment names no index spec in index_specs")

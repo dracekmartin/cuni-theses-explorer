@@ -2,7 +2,9 @@
 
 `embed export` writes the chunks of a dense index spec into shards in a run folder, which
 is then copied to the cluster. `embed run` embeds the shards there in a job, without the
-database and without the deployment configuration.
+database and without the deployment configuration. `index build --vectors` takes the rule
+for the index spec of such a run from here, so the export and the build refuse the same
+specs.
 """
 
 import os
@@ -63,6 +65,7 @@ def build_embed_app(
         """Write the chunks of the spec in scope into shards for an embedding job."""
         deployment = start_command(ctx)
         index_spec = load_dense_spec(spec)
+        check_spec_outside_deployment(deployment, index_spec)
         scope = deployment.read_scope()
         with batch_run(deployment, "embed export") as run:
             run.finished = export_chunks(
@@ -153,3 +156,22 @@ def load_dense_spec(path: Path) -> IndexSpec:
     encoder = params.encoder.spec
     registry.get(EMBEDDING, encoder.name).load().check(encoder.params, str(path))
     return spec
+
+
+def check_spec_outside_deployment(deployment: Deployment, spec: IndexSpec) -> None:
+    """Refuse an index spec for vectors from the cluster that the deployment builds itself.
+
+    `index build` without `--vectors` embeds the chunks of every spec in `index_specs` with
+    the model of the deployment, so the build of such a spec would mix vectors of the model
+    with vectors from the cluster. The export checks it too, so that the mistake shows
+    before the job on the cluster and not only when its vectors come back.
+
+    Raises:
+        ConfigurationError: The deployment names a spec of the same name in `index_specs`,
+            or a spec file in `index_specs` cannot be read or is invalid.
+    """
+    if spec.name in {load_index_spec(path).name for path in deployment.config.index_specs}:
+        raise ConfigurationError(
+            f"the deployment builds index spec {spec.name} with its model,"
+            " export with an index spec of its own for vectors from the cluster"
+        )
