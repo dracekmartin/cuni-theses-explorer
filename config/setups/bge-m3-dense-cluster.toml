@@ -1,0 +1,16 @@
+# bge-m3-dense over the build from the MFF cluster: the same chunks and encoder, embedded by
+# a job on an L40S, for the comparison with the build from the notebook.
+name = "bge-m3-dense-cluster"
+output = "theses"
+
+[steps.chunks]
+type = "source.dense.v1"
+index = "chunks-1000.bge-m3-cluster"
+depth = 200
+
+[steps.theses]
+type = "aggregate.best.v1"
+input = "chunks"
+
+[query_language]
+type = "language.simplemma.v1"
