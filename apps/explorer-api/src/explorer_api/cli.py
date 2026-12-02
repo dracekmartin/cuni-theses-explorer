@@ -12,13 +12,10 @@ from uvicorn.config import STARTUP_FAILURE
 from explorer.deployment import load_deployment
 from explorer.domain import ConfigurationError, Unavailable
 from explorer.registrations import builtin_registry
-from explorer.stopping import EXIT_LATER
+from explorer.stopping import EXIT_CONFIGURATION, EXIT_LATER
 from explorer_api.app import specification
 from explorer_api.logs import configure_logging
 from explorer_api.start import open_app
-
-# From sysexits: the configuration is wrong, and a run without a change of it fails again.
-EXIT_CONFIGURATION = 78
 
 # A pretty traceback lists local variables, among them secrets and texts of theses.
 app = typer.Typer(no_args_is_help=True, add_completion=False, pretty_exceptions_enable=False)

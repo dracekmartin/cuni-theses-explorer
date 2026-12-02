@@ -13,13 +13,13 @@ from fastapi.testclient import TestClient
 from explorer.db.connection import DatabaseConfig
 from explorer.deployment import Deployment
 from explorer.registry import Registry
-from explorer.stopping import EXIT_LATER
+from explorer.stopping import EXIT_CONFIGURATION, EXIT_LATER
 from explorer.testing.corpus import SyntheticCorpus
 from explorer.testing.corpus_setup import write_corpus_setup
 from explorer.testing.database import TEST_PASSWORD
 from explorer_api import cli
 from explorer_api.app import SearchResponse
-from explorer_api.cli import EXIT_CONFIGURATION, main
+from explorer_api.cli import main
 from explorer_api.start import open_app
 
 pytestmark = pytest.mark.usefixtures("clean_environment", "clean_logging")
