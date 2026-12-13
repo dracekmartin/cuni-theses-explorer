@@ -349,16 +349,101 @@ def test_page_url_joins_the_address_of_dspace_and_the_handle() -> None:
 
 
 _FILE = "https://dspace.fake.test/bitstream/fake-0001/2/fake-0001.pdf.txt"
+_DIRECT_FILE = "https://dspace.fake.test/bitstream/handle/fake-0001/fake-0001.pdf.txt?sequence=2"
 
 
-def test_file_is_downloaded_after_the_redirect_of_dspace() -> None:
+def _text(content: bytes = b"text") -> httpx2.Response:
+    return httpx2.Response(200, content=content, headers={"Content-Type": "text/plain"})
+
+
+@pytest.mark.parametrize(
+    ("url", "direct"),
+    [
+        (_FILE, _DIRECT_FILE),
+        (
+            "https://dspace.fake.test/bitstream/20.500.11956/1000/8/work.pdf.txt",
+            "https://dspace.fake.test/bitstream/handle/20.500.11956/1000/work.pdf.txt?sequence=8",
+        ),
+        (
+            "https://dspace.fake.test/bitstream/fake-0001/2/pr%C3%A1ce.pdf.txt",
+            "https://dspace.fake.test/bitstream/handle/fake-0001/pr%C3%A1ce.pdf.txt?sequence=2",
+        ),
+    ],
+    ids=["one-part-handle", "two-part-handle", "encoded-name"],
+)
+def test_file_costs_one_request_at_the_address_that_dspace_redirects_to(
+    url: str, direct: str
+) -> None:
+    recorder = _Recorder(_text())
+    assert _client(recorder).download(url) == b"text"
+    assert [str(request.url) for request in recorder.requests] == [direct]
+
+
+def test_file_is_downloaded_after_a_retry_and_a_redirect() -> None:
     recorder = _Recorder(
         httpx2.Response(503),
-        httpx2.Response(301, headers={"Location": "/bitstream/handle/fake-0001/2/x.txt"}),
-        httpx2.Response(200, content=b"text", headers={"Content-Type": "text/plain"}),
+        httpx2.Response(301, headers={"Location": "/bitstream/handle/fake-0001/x.txt"}),
+        _text(),
     )
     assert _client(recorder).download(_FILE) == b"text"
-    assert recorder.requests[-1].url.path == "/bitstream/handle/fake-0001/2/x.txt"
+    assert recorder.requests[-1].url.path == "/bitstream/handle/fake-0001/x.txt"
+
+
+def test_file_missing_at_the_direct_address_follows_the_redirect_of_its_address() -> None:
+    elsewhere = "https://dspace.fake.test/bitstream/handle/fake-0009/other.pdf.txt?sequence=5"
+    recorder = _Recorder(
+        httpx2.Response(404), httpx2.Response(301, headers={"Location": elsewhere}), _text()
+    )
+    assert _client(recorder).download(_FILE) == b"text"
+    assert [str(request.url) for request in recorder.requests] == [_DIRECT_FILE, _FILE, elsewhere]
+
+
+def test_404_after_a_redirect_of_the_direct_address_sends_the_client_to_its_address() -> None:
+    elsewhere = "https://dspace.fake.test/bitstream/handle/fake-0009/other.pdf.txt?sequence=5"
+    recorder = _Recorder(
+        httpx2.Response(301, headers={"Location": elsewhere}), httpx2.Response(404), _text()
+    )
+    assert _client(recorder).download(_FILE) == b"text"
+    assert [str(request.url) for request in recorder.requests] == [_DIRECT_FILE, elsewhere, _FILE]
+
+
+def test_file_missing_at_both_addresses_gives_nothing_after_three_requests() -> None:
+    recorder = _Recorder(
+        httpx2.Response(404),
+        httpx2.Response(301, headers={"Location": _DIRECT_FILE}),
+        httpx2.Response(404),
+    )
+    assert _client(recorder).download(_FILE) is None
+    assert [str(request.url) for request in recorder.requests] == [
+        _DIRECT_FILE,
+        _FILE,
+        _DIRECT_FILE,
+    ]
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://dspace.fake.test/bitstream/handle/fake-0001/2/fake-0001.pdf.txt",
+        "https://dspace.fake.test/bitstream/handle/2/fake-0001.pdf.txt",
+        "https://dspace.fake.test/bitstream/fake-0001/fake-0001.pdf.txt",
+        "https://dspace.fake.test/bitstream/fake-0001/2/fake-0001.pdf.txt?download=1",
+        "https://dspace.fake.test/files/fake-0001/2/fake-0001.pdf.txt",
+        "https://mirror.fake.test/bitstream/fake-0001/2/fake-0001.pdf.txt",
+    ],
+    ids=[
+        "handle-form",
+        "handle-without-handle",
+        "no-sequence",
+        "query",
+        "other-path",
+        "other-host",
+    ],
+)
+def test_file_address_of_another_form_is_asked_as_it_is(url: str) -> None:
+    recorder = _Recorder(_text())
+    assert _client(recorder).download(url) == b"text"
+    assert [str(request.url) for request in recorder.requests] == [url]
 
 
 def test_locked_file_that_leads_to_the_login_page_gives_nothing() -> None:
@@ -392,7 +477,7 @@ def test_login_page_of_any_html_type_gives_nothing(kind: str) -> None:
     assert _client(recorder).download(_FILE) is None
 
 
-@pytest.mark.parametrize("status", [403, 404, 500])
+@pytest.mark.parametrize("status", [403, 410, 500])
 def test_file_that_dspace_does_not_hand_out_gives_nothing(status: int) -> None:
     recorder = _Recorder(httpx2.Response(status))
     assert _client(recorder).download(_FILE) is None
@@ -404,4 +489,14 @@ def test_files_of_the_fake_dspace_follow_the_same_ways() -> None:
     fake.lock_text("fake-0002")
     with DspaceClient(fake.config(), fake.transport()) as client:
         assert client.download(f"{fake.url}/bitstream/fake-0001/2/fake-0001.pdf.txt")
+        assert len(fake.requests) == 1
         assert client.download(f"{fake.url}/bitstream/fake-0002/2/fake-0002.pdf.txt") is None
+        assert len(fake.requests) == 3
+
+
+def test_fake_dspace_redirects_a_file_as_dspace_does() -> None:
+    fake = FakeDspace([fake_thesis(1)])
+    with httpx2.Client(transport=fake.transport()) as client:
+        answer = client.get(f"{fake.url}/bitstream/fake-0001/2/fake-0001.pdf.txt")
+    assert answer.status_code == 301
+    assert answer.headers["Location"] == "/bitstream/handle/fake-0001/fake-0001.pdf.txt?sequence=2"

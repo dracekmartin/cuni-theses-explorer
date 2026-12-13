@@ -175,10 +175,16 @@ class FakeDspace:
                 return httpx2.Response(404, text="<html>Stránka nenalezena</html>")
             return httpx2.Response(200, text="<html>Stránka práce</html>")
         if path.startswith("/bitstream/handle/"):
-            return self._file(path.removeprefix("/bitstream/handle/"))
+            address = path.removeprefix("/bitstream/handle/")
+            return self._file(address, request.url.params.get("sequence"))
         if path.startswith("/bitstream/"):
-            # DSpace UK sends the address of a file in OAI on to its form with /handle/.
-            target = "/bitstream/handle/" + path.removeprefix("/bitstream/")
+            # DSpace UK sends the address of a file in OAI, <handle>/<sequence>/<name>, on to
+            # handle/<handle>/<name>?sequence=<sequence>.
+            parts = path.removeprefix("/bitstream/").rsplit("/", 2)
+            if len(parts) != 3:
+                return httpx2.Response(404)
+            handle, sequence, name = parts
+            target = f"/bitstream/handle/{handle}/{name}?sequence={sequence}"
             return httpx2.Response(301, headers={"Location": target})
         if path == "/login":
             page = "<html>Přihlášení</html>".encode()
@@ -317,11 +323,13 @@ class FakeDspace:
             thumbnails, self.url, identifier, 3, pdf + ".jpg", "Náhled", "image/jpeg", b"fake", None
         )
 
-    def _file(self, address: str) -> httpx2.Response:
-        # The address is <handle>/<sequence>/<name>, and a handle has no slash in the fake.
-        thesis_id, _, rest = address.partition("/")
+    def _file(self, address: str, sequence: str | None) -> httpx2.Response:
+        # The address is <handle>/<name>, and a handle has no slash in the fake. Only the text
+        # file, the file with the sequence number 2, has an answer.
+        thesis_id, _, name = address.partition("/")
         thesis = self._visible(thesis_id)
-        if thesis is None or thesis.page_gone or not rest.endswith(".txt") or thesis.body is None:
+        text = sequence == "2" and name.endswith(".txt")
+        if thesis is None or thesis.page_gone or not text or thesis.body is None:
             return httpx2.Response(404)
         # DSpace answers a locked file with a redirect to its login page, not with an error.
         if thesis.drm == _RESTRICTED:
