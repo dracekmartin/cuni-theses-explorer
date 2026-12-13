@@ -1158,19 +1158,20 @@ notebook and the nodes of the cluster, and each measurement names its hardware.
 
 | Environment | What runs there | How | Data |
 | --- | --- | --- | --- |
-| notebook of the maintainer | the programs for development and tests, with the models inside them, and evaluation on the corpus of an evaluation set | Docker Compose | the corpus of an evaluation set and its index builds |
+| computer of the maintainer, without an NVIDIA GPU | the programs for development and tests, and evaluation on the corpus of an evaluation set. The vectors of chunks come from the cluster, and the models inside the programs embed queries on the CPU | Docker Compose | the catalog with the corpus of an evaluation set and its index builds (`dev.toml`), and the whole university (`full.toml`, section 6.2) |
 | serving node | the reverse proxy with the files of the web UI, the API, the model server, the database, file storage, the batch tools started by cron | Docker Compose ([0002](decisions/0002-containerization.md)) | the catalog, chunks, index builds, artifacts and caches |
 | MFF HPC cluster, or MetaCentrum | heavy jobs: bulk embeddings, map builds, evaluation runs at full scale, scaling tests. A job brings its own model server, and for scaling tests and full evaluations its own PostgreSQL | SLURM (PBS on MetaCentrum), the same images under Podman or Apptainer ([0005](decisions/0005-batch-jobs-on-the-faculty-cluster.md)) | chunks, vectors or index builds as files on the way in. Vectors, sparse weights, map builds and evaluation results as files on the way out |
 
 - The cluster runs no service. Its jobs have time limits from 12 hours to 7 days and can
   be preempted, so every job continues where it stopped.
 - A job cannot reach the database of the serving node. The batch tools there submit jobs
-  over SSH and import their results (section 4.2). A maintainer submits evaluation jobs
-  from the notebook. The two groups of the prototype view keep the instances on the
+  over SSH and import their results (section 4.2). Evaluation jobs come from the computer
+  of the maintainer. The two groups of the prototype view keep the instances on the
   cluster apart from the serving node for this reason.
 - A PostgreSQL inside a job loads the index builds it needs from files, and only results
   leave the job. A data directory is never copied.
-- Docker Compose serves development, evaluation on the notebook and the prototype.
+- Docker Compose serves development and evaluation on the computer of the maintainer, and
+  the prototype.
   Manifests for another target, such as Kubernetes, come only when the target is known.
 
 ### 6.2 Deployment configuration

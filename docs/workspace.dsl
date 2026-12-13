@@ -201,7 +201,7 @@ workspace "Theses Explorer" "Hybrid search, topic map and AI overview over the t
         }
 
         development = deploymentEnvironment "Development" {
-            deploymentNode "Notebook" "The notebook of the maintainer, RTX 4050 with 6 GB. Models run inside the programs." "Docker Compose" {
+            deploymentNode "Computer of the maintainer" "Windows 11, no NVIDIA GPU. The vectors of chunks come from the cluster, and the models inside the programs embed queries on the CPU." "Docker Compose" {
                 containerInstance explorer.webUi
                 containerInstance explorer.proxy
                 containerInstance explorer.api
