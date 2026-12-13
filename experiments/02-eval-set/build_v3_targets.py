@@ -79,6 +79,11 @@ class Target:
     v2_handle: str | None
 
 
+def read_targets() -> list[Target]:
+    """The targets of v3 as this script wrote them into data/eval-v3/targets.json."""
+    return [Target(**item) for item in json.loads(TARGETS_PATH.read_text(encoding="utf-8"))]
+
+
 def read_v2_targets() -> list[Target]:
     """The targets of v2 with the numbers of their query groups, in the order of the numbers."""
     found: dict[int, Target] = {}
