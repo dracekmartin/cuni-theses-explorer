@@ -172,6 +172,83 @@ class _OtherModel:
         return -self._fake.embed_chunks(texts)
 
 
+class _ModelForNewTexts:
+    """Gives the reference texts the vectors of the fake encoder and other texts turned ones.
+
+    The vectors of a text that the export holds are then told apart from those of the model.
+    """
+
+    def __init__(self) -> None:
+        self._fake = FakeEncoder(FakeEncoderParams(dimension=16))
+        self._reference = {text for _, text in REFERENCE_TEXTS}
+
+    @property
+    def dimension(self) -> int:
+        return 16
+
+    def embed_queries(self, texts: Sequence[str]) -> Vectors:
+        return self._turned(self._fake.embed_queries(texts), texts)
+
+    def embed_chunks(self, texts: Sequence[str]) -> Vectors:
+        return self._turned(self._fake.embed_chunks(texts), texts)
+
+    def _turned(self, vectors: Vectors, texts: Sequence[str]) -> Vectors:
+        signs = np.array([1.0 if text in self._reference else -1.0 for text in texts])
+        return (vectors * signs[:, np.newaxis]).astype(np.float32)
+
+
+def test_encoder_with_a_model_embeds_the_texts_that_the_export_does_not_hold(
+    tmp_path: Path,
+) -> None:
+    _embedded_export(tmp_path)
+    counts: Counter[str] = Counter()
+    encoder = load_stored_vectors(tmp_path).encoder.with_model(_ModelForNewTexts, counts)
+    new = "Pasáž, která přibyla po exportu."
+    vectors = encoder.embed_chunks([_CHUNKS[1], new, _CHUNKS[2]])
+    fake = FakeEncoder(FakeEncoderParams(dimension=16))
+    assert np.allclose(vectors[[0, 2]], fake.embed_chunks([_CHUNKS[1], _CHUNKS[2]]), atol=1e-3)
+    assert np.allclose(vectors[1], -fake.embed_chunks([new])[0])
+    # A text is found by its kind, so the model embeds a chunk that comes as a query.
+    assert np.allclose(encoder.embed_queries([_CHUNKS[0]]), -fake.embed_queries([_CHUNKS[0]]))
+    assert counts == Counter(texts_embedded_by_the_model=2)
+
+
+def test_model_loads_only_when_a_text_that_the_export_does_not_hold_comes(
+    tmp_path: Path,
+) -> None:
+    _embedded_export(tmp_path)
+    loaded: list[_ModelForNewTexts] = []
+
+    def load() -> _ModelForNewTexts:
+        loaded.append(_ModelForNewTexts())
+        return loaded[-1]
+
+    counts: Counter[str] = Counter()
+    encoder = load_stored_vectors(tmp_path).encoder.with_model(load, counts)
+    encoder.embed_chunks(_CHUNKS)
+    assert loaded == []
+    assert counts == Counter()
+    encoder.embed_chunks(["Pasáž, která přibyla po exportu."])
+    encoder.embed_chunks(["Další pasáž, která přibyla po exportu."])
+    assert len(loaded) == 1
+    assert encoder.model() is loaded[0]
+
+
+def test_encoder_without_a_model_has_no_model_to_give(tmp_path: Path) -> None:
+    _embedded_export(tmp_path)
+    with pytest.raises(ConfigurationError, match="no model for the texts"):
+        load_stored_vectors(tmp_path).encoder.model()
+
+
+def test_model_that_gives_the_reference_texts_other_vectors_is_refused(tmp_path: Path) -> None:
+    _embedded_export(tmp_path)
+    encoder = load_stored_vectors(tmp_path).encoder.with_model(_OtherModel, Counter())
+    with pytest.raises(ConfigurationError, match="the model of the deployment"):
+        encoder.embed_chunks(["Pasáž, která přibyla po exportu."])
+    with pytest.raises(ConfigurationError, match="the model of the deployment"):
+        encoder.model()
+
+
 def test_shards_embedded_by_two_versions_of_a_model_are_refused(tmp_path: Path) -> None:
     manifest = _embedded_export(tmp_path)
     for path in (tmp_path / "out").glob("00001.*"):

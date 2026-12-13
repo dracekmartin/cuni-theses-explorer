@@ -9,7 +9,7 @@ import typer
 
 from explorer.catalog.sync import synchronize
 from explorer.catalog.texts import list_body_texts
-from explorer.cluster_jobs.stored import check_export_covers, load_stored_vectors
+from explorer.cluster_jobs.stored import count_chunks_outside_export, load_stored_vectors
 from explorer.db.connection import connect, set_index_build_limits
 from explorer.db.migrations import migrate
 from explorer.domain import ConfigurationError, Unavailable
@@ -25,7 +25,7 @@ from explorer.texts.chunking import load_chunking
 from explorer.texts.extractor import extract_texts
 from explorer.texts.storage import TextStorage
 from explorer_batch.batch import MainOptions, batch_run, configure_logging, start_command
-from explorer_batch.embed import build_embed_app, check_spec_outside_deployment
+from explorer_batch.embed import build_embed_app, build_export_encoder, find_spec_of_export
 
 __all__ = ["EXIT_CONFIGURATION", "EXIT_LATER", "app", "main"]
 
@@ -147,8 +147,8 @@ def index_build(
     vectors: Annotated[
         Path | None,
         typer.Option(
-            help="A run folder of explorer-batch embed run. Builds the index spec of its"
-            " export from its vectors, instead of the specs of the deployment.",
+            help="A run folder of explorer-batch embed run. Builds only the index spec of its"
+            " export, from its vectors and with the model for the chunks it does not hold.",
         ),
     ] = None,
 ) -> None:
@@ -161,8 +161,7 @@ def index_build(
     if stored is None:
         specs = [load_index_spec(path) for path in deployment.config.index_specs]
     else:
-        check_spec_outside_deployment(deployment, stored.spec)
-        specs = [stored.spec]
+        specs = [find_spec_of_export(deployment, stored.spec)]
     if not specs:
         raise ConfigurationError("the deployment names no index spec in index_specs")
     registry = builtin_registry()
@@ -177,17 +176,22 @@ def index_build(
         encoders: list[EmbeddingProvider | None] = [stored.encoder]
     with batch_run(deployment, "index build") as run:
         set_index_build_limits(run.connection, deployment.config.database)
-        for spec, builder, encoder in zip(specs, builders, encoders, strict=True):
+        for spec, builder, planned in zip(specs, builders, encoders, strict=True):
             if run.stop.is_set():
                 run.finished = False
                 return
             build_id = find_or_start_build(run.connection, spec)
             changes = builder.find_changes(run.connection, build_id)
+            encoder, origin = planned, None
             if stored is not None:
-                check_export_covers(run.connection, stored, changes.add)
+                outside = count_chunks_outside_export(
+                    run.connection, stored, changes.add, run.stop.is_set
+                )
+                if outside is None:
+                    run.finished = False
+                    return
+                encoder, origin = build_export_encoder(stored, outside, cache, run.counts)
             stopping = run.stop.is_set
-            # Only a run that adds vectors names their origin, the manifest keeps it otherwise.
-            origin = None if stored is None or not changes.add else stored.origin
             if not builder.build(
                 run.connection,
                 build_id,

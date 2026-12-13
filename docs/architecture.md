@@ -841,8 +841,11 @@ its index spec, and an encoder that gives each text its vector from `out/`, by t
 and the hash of the text, lets the builder of that spec build from them.
 
 `explorer-batch index build --vectors <run folder>` builds from them with that encoder.
-On evaluation set v1, search over a build from vectors of the cluster and search over
-the build from the notebook passed the regression against each other (decision 0005).
+The spec of the export is one that the deployment lists in `index_specs`, so the vectors
+of the cluster fill the same build that the model of the deployment keeps in step with
+new theses. The model also embeds the chunks that the export does not hold. On evaluation
+set v1, search over a build from vectors of the cluster and search over the build from the
+notebook passed the regression against each other (decision 0005).
 
 #### Open
 

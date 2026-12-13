@@ -1,10 +1,10 @@
 """The group `explorer-batch embed`: embedding the chunks of an index spec in a job.
 
-`embed export` writes the chunks of a dense index spec into shards in a run folder, which
-is then copied to the cluster. `embed run` embeds the shards there in a job, without the
-database and without the deployment configuration. `index build --vectors` takes the rule
-for the index spec of such a run from here, so the export and the build refuse the same
-specs.
+`embed export` writes the chunks of a dense index spec of the deployment into shards in
+a run folder, which is then copied to the cluster. `embed run` embeds the shards there in
+a job, without the database and without the deployment configuration. `index build
+--vectors` takes the rule for the index spec of such a run from here, so the export and
+the build accept the same specs.
 """
 
 import os
@@ -19,12 +19,14 @@ import typer
 from explorer.cluster_jobs.embedding import embed_shards, find_origin
 from explorer.cluster_jobs.export import export_chunks
 from explorer.cluster_jobs.shards import INPUT, read_export_manifest
+from explorer.cluster_jobs.stored import ChunksOutsideExport, StoredVectors
+from explorer.config import validate
 from explorer.deployment import Deployment, LoggingConfig
 from explorer.domain import ConfigurationError
 from explorer.indexes.builders import INDEX_BUILDER
 from explorer.indexes.dense import DenseParams
 from explorer.indexes.specs import IndexSpec, load_index_spec
-from explorer.models.embedding import EMBEDDING, EncoderCache
+from explorer.models.embedding import EMBEDDING, EmbeddingProvider, EncoderCache
 from explorer.registrations import builtin_registry
 from explorer.stopping import EXIT_LATER, StopFlag, stop_on_signals
 from explorer_batch.batch import batch_run
@@ -54,18 +56,23 @@ def build_embed_app(
     @app.command("export")
     def export(
         ctx: typer.Context,
-        spec: Annotated[Path, typer.Argument(help="The file of a dense index spec.")],
         run_folder: Annotated[
             Path, typer.Argument(help="The folder of the run, which has no in/ yet.")
         ],
+        spec: Annotated[
+            str | None,
+            typer.Option(
+                help="The name of the dense index spec to export, needed only when the"
+                " deployment names more than one in index_specs."
+            ),
+        ] = None,
         shard_size: Annotated[
             int, typer.Option(min=1, help="The number of chunks in a shard.")
         ] = _SHARD_SIZE,
     ) -> None:
-        """Write the chunks of the spec in scope into shards for an embedding job."""
+        """Write the chunks in scope of a dense index spec of the deployment into shards."""
         deployment = start_command(ctx)
-        index_spec = load_dense_spec(spec)
-        check_spec_outside_deployment(deployment, index_spec)
+        index_spec = find_deployment_spec(deployment, spec)
         scope = deployment.read_scope()
         with batch_run(deployment, "embed export") as run:
             run.finished = export_chunks(
@@ -137,41 +144,96 @@ def parse_shard_range(text: str | None) -> range | None:
     return range(first, last + 1)
 
 
-def load_dense_spec(path: Path) -> IndexSpec:
-    """Return the dense index spec in `path`, its parameters and its encoder checked.
+def find_deployment_spec(deployment: Deployment, name: str | None) -> IndexSpec:
+    """Return the dense index spec in `index_specs` of the deployment that `name` picks.
 
-    The encoder is checked here, because the job on the cluster would find a mistake in it
-    only after the copy and the wait in the queue. Checking the parameters of BGE-M3 needs
-    no torch.
+    Vectors from the cluster fill the build of a spec that the deployment names, the same
+    build that `index build` without `--vectors` keeps in step with the model of the
+    deployment. Without `name` the deployment has to name exactly one dense spec. The
+    encoder of the spec is checked as well, so that a mistake of an export shows before the
+    copy to the cluster and the wait in the queue, not only when the vectors come back. The
+    check reads only the parameters and loads no model, so the export runs on a machine
+    without torch.
 
     Raises:
-        ConfigurationError: The spec is invalid, its builder embeds no chunks, or the
-            registry has no such encoder or refuses its parameters.
+        ConfigurationError: The deployment names no spec called `name`, or `name` is None
+            and the deployment names no dense spec or more than one. The spec embeds no
+            chunks, a spec file is invalid, or the registry refuses its builder, its encoder
+            or their parameters.
     """
-    spec = load_index_spec(path)
-    registry = builtin_registry()
-    params = registry.get(INDEX_BUILDER, spec.builder).load().check(spec.params, str(path))
-    if not isinstance(params, DenseParams):
-        raise ConfigurationError(f"{path}: {spec.builder} embeds no chunks, use a dense spec")
+    specs = [load_index_spec(path) for path in deployment.config.index_specs]
+    if name is None:
+        dense = [spec for spec in specs if _dense_params(spec) is not None]
+        if not dense:
+            raise ConfigurationError("the deployment names no dense index spec in index_specs")
+        if len(dense) > 1:
+            names = ", ".join(spec.name for spec in dense)
+            raise ConfigurationError(f"pick one of the dense index specs {names} with --spec")
+        spec = dense[0]
+    else:
+        named = [spec for spec in specs if spec.name == name]
+        if not named:
+            raise ConfigurationError(f"the deployment names no index spec {name} in index_specs")
+        spec = named[0]
+    params = _dense_params(spec)
+    if params is None:
+        raise ConfigurationError(f"{spec.builder} embeds no chunks, name a dense index spec")
     encoder = params.encoder.spec
-    registry.get(EMBEDDING, encoder.name).load().check(encoder.params, str(path))
+    source = f"index spec {spec.name}"
+    builtin_registry().get(EMBEDDING, encoder.name).load().check(encoder.params, source)
     return spec
 
 
-def check_spec_outside_deployment(deployment: Deployment, spec: IndexSpec) -> None:
-    """Refuse an index spec for vectors from the cluster that the deployment builds itself.
-
-    `index build` without `--vectors` embeds the chunks of every spec in `index_specs` with
-    the model of the deployment, so the build of such a spec would mix vectors of the model
-    with vectors from the cluster. The export checks it too, so that the mistake shows
-    before the job on the cluster and not only when its vectors come back.
+def find_spec_of_export(deployment: Deployment, exported: IndexSpec) -> IndexSpec:
+    """Return the index spec of the deployment that the vectors of an export fill.
 
     Raises:
-        ConfigurationError: The deployment names a spec of the same name in `index_specs`,
-            or a spec file in `index_specs` cannot be read or is invalid.
+        ConfigurationError: As `find_deployment_spec` for the name of `exported`, or the
+            file of the spec changed since the export, so the vectors may belong to other
+            chunks or to another model.
     """
-    if spec.name in {load_index_spec(path).name for path in deployment.config.index_specs}:
+    spec = find_deployment_spec(deployment, exported.name)
+    if spec != exported:
         raise ConfigurationError(
-            f"the deployment builds index spec {spec.name} with its model,"
-            " export with an index spec of its own for vectors from the cluster"
+            f"index spec {spec.name} changed since the export, export the chunks again"
         )
+    return spec
+
+
+def build_export_encoder(
+    stored: StoredVectors, outside: ChunksOutsideExport, cache: EncoderCache, counts: Counter[str]
+) -> tuple[EmbeddingProvider, str | None]:
+    """Return the encoder of a build from an export and the origin of the vectors it adds.
+
+    The model of the deployment embeds the chunks that the export does not hold, and
+    `counts` gets their number under `texts_embedded_by_the_model`. When the count found
+    such chunks, the command prints it and loads the model before the build, so a model
+    that gives other vectors than the job stops the command before it adds anything.
+    Otherwise the model loads only when a chunk outside the export comes during the build
+    anyway, for example when the chunks of a version changed after the count. A run that
+    adds no versions gives no origin, so the manifest of the build keeps the one it has.
+
+    Raises:
+        ConfigurationError: The registry refuses the encoder of the spec or its parameters,
+            or the model gives a reference text of `explorer_models_local` or of the export
+            another vector.
+        Unavailable: The model cannot be loaded.
+    """
+    if not outside.versions_to_add:
+        return stored.encoder, None
+    params = validate(DenseParams, stored.spec.params, f"index spec {stored.spec.name}")
+    encoder = stored.encoder.with_model(lambda: cache.get(params.encoder.spec), counts)
+    if outside.chunks:
+        typer.echo(
+            f"{outside.chunks} chunks of the versions to add are not in the export"
+            f" ({outside.versions} of {outside.versions_to_add} versions),"
+            " the model of the deployment embeds them"
+        )
+        encoder.model()
+    return encoder, stored.origin
+
+
+def _dense_params(spec: IndexSpec) -> DenseParams | None:
+    source = f"index spec {spec.name}"
+    params = builtin_registry().get(INDEX_BUILDER, spec.builder).load().check(spec.params, source)
+    return params if isinstance(params, DenseParams) else None

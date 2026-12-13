@@ -124,21 +124,23 @@ differs, and a model that is already in the cache stays.
 ## Embedding the chunks of an index spec
 
 Each run has a folder of its own, on the notebook in `data/explorer/cluster/<run>/`. The
-export reads the database of the notebook and writes the chunks of a dense index spec in
-the scope of the deployment into `in/` of the run folder. It needs the password of the
+export reads the database of the notebook and writes the chunks of the dense index spec of
+the deployment, in its scope, into `in/` of the run folder. It needs the password of the
 database in `EXPLORER_DATABASE_PASSWORD`:
 
 ```sh
-uv run explorer-batch --config config/deployment/dev.toml embed export config/index-specs/chunks-1000.bge-m3-cluster.toml data/explorer/cluster/<run>
+uv run explorer-batch --config config/deployment/dev.toml embed export data/explorer/cluster/<run>
 ```
 
-`in/` holds shards of 5,000 chunks (`--shard-size` changes it), each followed by the
-reference texts, and `manifest.json` with the chunking, the snapshot of the catalog, the
-encoder and the SHA-256 of every shard. The export first checks the encoder of the spec in
-the registry. Like `index build --vectors`, it also refuses a spec that the deployment
-lists in `index_specs`. Both mistakes then show before the job on the cluster. A stopped
-export leaves no `in/` and exits with 75, and a run folder that has an `in/` already is
-refused. The export prints its counts only at the end.
+The vectors fill the build of the same spec that `index build` keeps in step with the
+model of the deployment, such as `chunks-1000.bge-m3`. When the deployment lists more than
+one dense spec in `index_specs`, `--spec <name>` picks one, and the export refuses a spec
+that the deployment does not list. `in/` holds shards of 5,000 chunks (`--shard-size`
+changes it), each followed by the reference texts, and `manifest.json` with the spec, the
+chunking, the snapshot of the catalog, the encoder and the SHA-256 of every shard. The
+export first checks the encoder of the spec in the registry, so a mistake shows before the
+job on the cluster. A stopped export leaves no `in/` and exits with 75, and a run folder
+that has an `in/` already is refused. The export prints its counts only at the end.
 
 The run folder then goes to `/work/<login>/explorer/runs/<run>/`, and a job embeds its
 shards there:
@@ -185,15 +187,21 @@ uv run explorer-batch --config config/deployment/dev.toml index build --vectors 
 ```
 
 With `--vectors` the command builds only the index spec that the manifest of the export
-names, so `chunks-1000.bge-m3-cluster` needs no place in the deployment. It refuses a spec
-that the deployment lists, because its build takes the vectors of the model in every other
-run. It reads the vectors of every shard and refuses a run folder whose shards come from
-another export, another encoder, or from two versions of the model, which give the
-reference texts other vectors. Before it writes any vector, it checks that the export
-holds every chunk to build. When the chunker split new versions since the export, the
-chunks have to be exported and embedded again, so the chunker waits from the export until
-the build. The manifest of the build names in `vectors_from` the jobs, nodes, GPUs, driver
-and torch of the last run with `--vectors` that added vectors.
+names. The deployment has to list that spec in `index_specs`, and its file must not have
+changed since the export. The command reads the vectors of every shard and refuses a run
+folder whose shards come from another export, another encoder, or from two versions of
+the model, which give the reference texts other vectors.
+
+Theses that came or changed after the export have chunks that the export does not hold,
+and the model of the deployment embeds them in the same run. When there are such chunks,
+the command prints before the build how many there are and in how many versions, then
+loads the model. Without a GPU the embedding takes long, and a stopped run continues where
+it stopped. After a stopped run the count also includes the versions that it already added.
+The model has to give the reference texts the vectors of the job, otherwise the command
+exits with 78 before the build. The line at the end of the run and the record of the run
+give the number of chunks that the model embedded as `texts_embedded_by_the_model`. The
+manifest of the build names in `vectors_from` the jobs, nodes, GPUs, driver and torch of
+the last run with `--vectors` that added vectors.
 
 Once the vectors are imported, `in/` on the cluster is deleted. `out/` stays as the source
 for another import.

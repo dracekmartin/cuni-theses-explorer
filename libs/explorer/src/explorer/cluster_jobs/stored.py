@@ -3,12 +3,15 @@
 An index builder hands its encoder only texts, so `StoredVectorsEncoder` finds the vector
 of a text by its kind and its hash. Every shard ends with the reference texts. The encoder
 gives their vectors from the first shard, so a new build takes its reference outputs from
-the GPU that embedded it, and the vectors of the other shards have to match them. The
-vectors stay in memory in half precision: about 2 GB for 964,719 chunks of dimension 1024,
-and about 230 MB more for the rows of their texts.
+the GPU that embedded it, and the vectors of the other shards have to match them. A chunk
+of a thesis that came or changed after the export gets its vector from the model of the
+deployment, which has to give the reference texts the same vectors. The vectors stay in
+memory in half precision: about 2 GB for 964,719 chunks of dimension 1024, and about
+230 MB more for the rows of their texts.
 """
 
-from collections.abc import Mapping, Sequence
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -29,23 +32,36 @@ from explorer.config import validate
 from explorer.domain import ConfigurationError, VersionKey
 from explorer.indexes.dense import DenseParams
 from explorer.indexes.specs import IndexSpec
-from explorer.models.embedding import Vectors
-from explorer.models.reference import SAME, TextKind
+from explorer.models.embedding import EmbeddingProvider, Vectors
+from explorer.models.reference import (
+    SAME,
+    TextKind,
+    check_reference_outputs,
+    compute_reference_outputs,
+)
 from explorer.texts.chunker import read_version
 
 
 class StoredVectorsEncoder:
     """Gives each text the vector that a job computed for it, by its kind and its hash.
 
-    A text that the export did not hold raises `ConfigurationError`, because then the chunks
-    changed since the export and the build would mix vectors of two models.
+    A text that the export did not hold gets its vector from the model that `with_model`
+    added, and the model loads when the first such text comes. Without a model such a text
+    raises `ConfigurationError`.
     """
 
     def __init__(
-        self, rows: Mapping[tuple[TextKind, str], int], vectors: NDArray[np.float16]
+        self,
+        rows: Mapping[tuple[TextKind, str], int],
+        vectors: NDArray[np.float16],
+        load_model: Callable[[], EmbeddingProvider] | None = None,
+        counts: Counter[str] | None = None,
     ) -> None:
         self._rows = rows
         self._vectors = vectors
+        self._load_model = load_model
+        self._model: EmbeddingProvider | None = None
+        self._counts = Counter[str]() if counts is None else counts
 
     @property
     def dimension(self) -> int:
@@ -61,19 +77,58 @@ class StoredVectorsEncoder:
         """Return whether the job embedded `text` as a text of `kind`."""
         return (kind, hash_text(text)) in self._rows
 
+    def with_model(
+        self, load_model: Callable[[], EmbeddingProvider], counts: Counter[str]
+    ) -> "StoredVectorsEncoder":
+        """Return this encoder with a model for the texts that the export does not hold.
+
+        `load_model` runs on the first call of `model`. `counts` grows by the texts that the
+        model embeds, under `texts_embedded_by_the_model`.
+        """
+        return StoredVectorsEncoder(self._rows, self._vectors, load_model, counts)
+
+    def model(self) -> EmbeddingProvider:
+        """Return the model for the texts that the export does not hold, loaded on the first call.
+
+        One build then holds vectors of the job and of the model, so the model has to give
+        the reference texts the vectors that the job gave them.
+
+        Raises:
+            ConfigurationError: The encoder has no model, the model gives a reference text
+                another vector than the job, or `load_model` raises it.
+        """
+        if self._model is None:
+            if self._load_model is None:
+                raise ConfigurationError("no model for the texts that the export does not hold")
+            model = self._load_model()
+            # The vectors of the job alone, so a reference text missing from the export
+            # does not ask for the model that is being checked.
+            of_job = compute_reference_outputs(StoredVectorsEncoder(self._rows, self._vectors))
+            check_reference_outputs(model, of_job, "the model of the deployment")
+            self._model = model
+        return self._model
+
     def _find(self, kind: TextKind, texts: Sequence[str]) -> Vectors:
-        rows: list[int] = []
-        for text in texts:
-            row = self._rows.get((kind, hash_text(text)))
-            if row is None:
+        rows = [self._rows.get((kind, hash_text(text))) for text in texts]
+        held = [(index, row) for index, row in enumerate(rows) if row is not None]
+        missing = [index for index, row in enumerate(rows) if row is None]
+        found: Vectors = np.empty((len(texts), self.dimension), dtype=np.float32)
+        if held:
+            stored = self._vectors[[row for _, row in held]].astype(np.float32)
+            # Half precision moves the norm a little, and every vector has norm 1.
+            found[[index for index, _ in held]] = stored / np.linalg.norm(
+                stored, axis=1, keepdims=True
+            )
+        if missing:
+            if self._load_model is None:
                 raise ConfigurationError(
                     f"a {kind} that the export does not hold, export the chunks again"
                 )
-            rows.append(row)
-        found: Vectors = self._vectors[rows].astype(np.float32)
-        # Half precision moves the norm a little, and every vector has norm 1.
-        norms = np.linalg.norm(found, axis=1, keepdims=True)
-        return (found / norms).astype(np.float32)
+            model = self.model()
+            embed = model.embed_queries if kind == "query" else model.embed_chunks
+            found[missing] = embed([texts[index] for index in missing])
+            self._counts["texts_embedded_by_the_model"] += len(missing)
+        return found
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,29 +180,46 @@ def load_stored_vectors(run_folder: Path) -> StoredVectors:
     return StoredVectors(manifest.spec, StoredVectorsEncoder(rows, vectors[:start]), origin)
 
 
-def check_export_covers(
-    connection: Connection[TupleRow], stored: StoredVectors, versions: Sequence[VersionKey]
-) -> None:
-    """Raise `ConfigurationError` unless `stored` has a vector for every chunk of `versions`.
+@dataclass(frozen=True, slots=True)
+class ChunksOutsideExport:
+    """The chunks of the versions to add that the export does not hold.
 
-    A build from stored vectors would otherwise stop with that error only at the first chunk
-    that the chunker split after the export, after the hours that writing the others takes.
+    `chunks` of them lie in `versions` of the `versions_to_add`.
+    """
 
-    Raises:
-        ConfigurationError: Some versions have chunks that the export does not hold.
+    chunks: int
+    versions: int
+    versions_to_add: int
+
+
+def count_chunks_outside_export(
+    connection: Connection[TupleRow],
+    stored: StoredVectors,
+    versions: Sequence[VersionKey],
+    stopping: Callable[[], bool],
+) -> ChunksOutsideExport | None:
+    """Return how many chunks of `versions` the export does not hold, or None when stopped.
+
+    These are the chunks of theses that came or changed after the export, and the model of
+    the deployment embeds them. The count comes before the build, because on a machine
+    without a GPU an export that is much older than the chunks costs hours of embedding.
+    A version that a stopped build already added counts as well, since the count does not
+    look into the build. `stopping` is asked before each version, so Ctrl+C does not wait
+    for the whole count.
     """
     chunking = validate(DenseParams, stored.spec.params, f"index spec {stored.spec.name}").chunking
+    chunks = 0
     missing = 0
     for thesis_id, version in versions:
+        if stopping():
+            return None
         chunked = read_version(connection, chunking, thesis_id, version)
-        chunks = () if chunked is None else chunked.chunks
-        if not all(stored.encoder.holds("chunk", chunk.text) for chunk in chunks):
+        texts = () if chunked is None else chunked.chunks
+        outside = sum(1 for chunk in texts if not stored.encoder.holds("chunk", chunk.text))
+        if outside:
+            chunks += outside
             missing += 1
-    if missing:
-        raise ConfigurationError(
-            f"{missing} of {len(versions)} versions to build have chunks that the export does"
-            " not hold, export the chunks again"
-        )
+    return ChunksOutsideExport(chunks, missing, len(versions))
 
 
 def _check_reference_vector(
