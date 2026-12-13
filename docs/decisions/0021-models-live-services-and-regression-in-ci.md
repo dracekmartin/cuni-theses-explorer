@@ -1,6 +1,9 @@
 # 0021: Models, live services and regression under the control of CI
 
 Date: 2026-11-16. Status: accepted. Since decision 0024 `live.yml` also runs `uv audit`.
+Since decision 0029 the regression of a setup tests equivalence with a bootstrap interval
+in place of the randomization test, the test in CI is the command `explorer-eval setups
+check`, and a setup without a verdict fails it.
 
 ## Context
 
