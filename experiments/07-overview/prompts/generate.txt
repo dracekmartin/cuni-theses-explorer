@@ -8,7 +8,8 @@ Passages:
 {passages}
 
 Rules:
-- Write {sentences} sentences in {language}, whatever the language of the passages.
+- Write {sentences} sentences in {language}, whatever the language of the passages. Every
+  word outside the titles of theses is in {language}, the word for a thesis too.
 - Use only what the passages state. Add no knowledge of your own.
 - Every sentence rests on one or more passages, and you list their numbers with it. Do not
   put the numbers into the text of the sentence.

@@ -113,15 +113,16 @@ class LLM:
         try:
             for _ in range(ATTEMPTS):
                 response = self._complete(prompt, effort, max_tokens)
-                choice = response.choices[0]
-                content = choice.message.content or ""
+                # A response without choices counts as an invalid answer.
+                choice = response.choices[0] if response.choices else None
+                content = (choice.message.content if choice else None) or ""
                 call["answers"].append(
                     {
                         "model": response.model,
                         "created": datetime.now(UTC).isoformat(timespec="seconds"),
                         # "length" tells a cut answer from bad JSON: gpt-oss counts its
                         # reasoning against max_tokens.
-                        "finish_reason": choice.finish_reason,
+                        "finish_reason": choice.finish_reason if choice else None,
                         "usage": response.usage.model_dump() if response.usage else None,
                         "content": content,
                     }
