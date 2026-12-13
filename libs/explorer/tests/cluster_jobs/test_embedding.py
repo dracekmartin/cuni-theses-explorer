@@ -7,8 +7,15 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
-from explorer.cluster_jobs.embedding import ShardsClaimed, embed_shards, find_origin
+from explorer.cluster_jobs.embedding import (
+    ShardsClaimed,
+    embed_shards,
+    find_origin,
+    split_shards,
+)
 from explorer.cluster_jobs.shards import (
     ExportManifest,
     ShardText,
@@ -431,3 +438,28 @@ def test_temporary_files_of_killed_runs_are_deleted_only_in_the_claimed_range(
     assert counts["partial_files_deleted"] == 1
     assert not inside.exists()
     assert outside.exists()
+
+
+@given(st.data())
+def test_parts_hold_each_shard_once_in_ranges_that_differ_by_at_most_one(
+    data: st.DataObject,
+) -> None:
+    shards = data.draw(st.integers(min_value=1, max_value=10_000))
+    parts = data.draw(st.integers(min_value=1, max_value=shards))
+    ranges = split_shards(shards, parts)
+    assert len(ranges) == parts
+    assert [number for part in ranges for number in part] == list(range(shards))
+    assert all(part.step == 1 and len(part) > 0 for part in ranges)
+    assert max(map(len, ranges)) - min(map(len, ranges)) <= 1
+
+
+def test_ten_shards_in_four_parts() -> None:
+    assert split_shards(10, 4) == [range(2), range(2, 5), range(5, 7), range(7, 10)]
+
+
+@pytest.mark.parametrize(("shards", "parts"), [(3, 4), (3, 0)])
+def test_shards_cannot_be_split_into_more_parts_than_shards_or_none(
+    shards: int, parts: int
+) -> None:
+    with pytest.raises(ValueError, match="cannot be split"):
+        split_shards(shards, parts)

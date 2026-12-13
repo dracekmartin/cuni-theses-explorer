@@ -3,6 +3,7 @@ import shutil
 import signal
 import subprocess
 import time
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -49,10 +50,12 @@ def _environment(tmp_path: Path, mode: str, restarts: int = 0) -> dict[str, str]
     }
 
 
-def _start(environment: dict[str, str]) -> subprocess.Popen[bytes]:
+def _start(
+    environment: dict[str, str], shards: Sequence[str] = ("0-4",)
+) -> subprocess.Popen[bytes]:
     bash = shutil.which("bash")
     assert bash is not None
-    command = [bash, str(_SCRIPT), "/work/fake/runs/fake-run", "0-4"]
+    command = [bash, str(_SCRIPT), "/work/fake/runs/fake-run", *shards]
     # The job script of this repository with arguments of the test, no input of a user. Its
     # own session, so that a test can signal it with the command like SLURM does.
     return subprocess.Popen(  # noqa: S603
@@ -107,6 +110,39 @@ def test_finished_command_ends_the_job_without_a_requeue(tmp_path: Path) -> None
         "--shards",
         "0-4",
     ]
+    assert _requeues(tmp_path) == []
+
+
+def _array_task(environment: dict[str, str], task: int, tasks: range) -> dict[str, str]:
+    """The environment of task `task` of the array `tasks`, as SLURM sets it."""
+    return {
+        **environment,
+        "SLURM_ARRAY_JOB_ID": "98",
+        "SLURM_ARRAY_TASK_ID": str(task),
+        "SLURM_ARRAY_TASK_MIN": str(tasks.start),
+        "SLURM_ARRAY_TASK_MAX": str(tasks[-1]),
+        "SLURM_ARRAY_TASK_STEP": str(tasks.step),
+        "SLURM_ARRAY_TASK_COUNT": str(len(tasks)),
+    }
+
+
+# Task 3 of the whole array, and task 3 submitted again alone after it failed.
+@pytest.mark.linux
+@pytest.mark.parametrize("tasks", [range(1, 5), range(3, 4)])
+def test_task_of_a_job_array_embeds_the_part_with_its_number(tmp_path: Path, tasks: range) -> None:
+    environment = _array_task(_environment(tmp_path, "0"), 3, tasks)
+    assert _finish(_start(environment, shards=("4",))) == 0
+    command = (tmp_path / "command").read_text(encoding="utf-8").split()
+    assert command[-2:] == ["--part", "3/4"]
+
+
+@pytest.mark.linux
+def test_job_array_without_the_number_of_parts_ends_without_the_command(
+    tmp_path: Path,
+) -> None:
+    environment = _array_task(_environment(tmp_path, "0"), 1, range(1, 5))
+    assert _finish(_start(environment, shards=())) == 2
+    assert not (tmp_path / "command").exists()
     assert _requeues(tmp_path) == []
 
 

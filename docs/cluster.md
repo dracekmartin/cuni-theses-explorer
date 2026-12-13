@@ -167,6 +167,23 @@ the export and checks the reference outputs of the model on the GPU first.
   shards another job claims exits with 75. A job killed without the time for its shard
   leaves its claim behind, and the message of the next run names the file to delete.
 
+Several GPUs embed one run at once as a job array. The second argument of the script is
+then the number of parts N, and the task with the number K embeds part K of N parts of
+consecutive shards on its own L40S. The parts differ in size by at most one shard:
+
+```sh
+ssh <login>@hpc.cuni.cz 'cd /work/<login>/explorer/repo && sbatch -A ksiprj --array=1-4 -p gpu-ffa-long apps/explorer-batch/slurm/embed.sbatch /work/<login>/explorer/runs/<run> 4'
+```
+
+- The script passes the part to `embed run`, such as `--part 3/4` for the task 3. A task
+  number outside 1 to N ends the task with 2.
+- Every task claims its part, returns to the queue by itself and writes its log under its
+  own job id. `squeue` lists the tasks as `<array id>_<task>`, and `scancel <array id>`
+  stops all of them.
+- A task skips the shards that have vectors. A task that failed is submitted again alone
+  with the same number of parts, such as `--array=3` with `4`. Another number of parts
+  gives other ranges, which may overlap the claims of tasks that still run.
+
 On 2026-12-01 the export of v1 took 3 minutes and wrote 963,758 chunks of 5,010 theses
 into 193 shards, 374 MB. The job embedded them on an L40S of `fuuk-13` in 46 minutes. The
 first shard was done after 4 minutes, because the job first starts Python, loads the model

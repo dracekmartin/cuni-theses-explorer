@@ -4,10 +4,13 @@
 # repository:
 #
 #   sbatch -A ksiprj apps/explorer-batch/slurm/embed.sbatch /work/<login>/explorer/runs/<run> [0-99]
+#   sbatch -A ksiprj --array=1-4 apps/explorer-batch/slurm/embed.sbatch /work/<login>/explorer/runs/<run> 4
 #
 # By default it takes the first free L40S of gpu-ffa for at most 12 hours. A longer run
-# goes to gpu-ffa-long with -p gpu-ffa-long -t 3-00:00:00. scancel stops the job for good:
-# SLURM sends SIGTERM to the shell, which then ends without returning the job to the queue.
+# goes to gpu-ffa-long with -p gpu-ffa-long -t 3-00:00:00. In a job array the second
+# argument is the number of parts, and each task embeds the part with its own number on its
+# own L40S. scancel stops the job for good: SLURM sends SIGTERM to the shell, which then
+# ends without returning the job to the queue.
 #
 #SBATCH --job-name=explorer-embed
 #SBATCH --account=ksiprj
@@ -30,7 +33,15 @@ export HF_HUB_OFFLINE=1
 
 run_folder=$1
 command=(embed run "$run_folder" --device cuda)
-if [ -n "${2:-}" ]; then
+if [ -n "${SLURM_ARRAY_TASK_ID:-}" ]; then
+  # The number of the task is the number of its part, not its place in the array, so a task
+  # that failed can be submitted again alone, such as --array=3 with the same 4 parts.
+  if [ -z "${2:-}" ]; then
+    echo "a job array needs the number of parts as the second argument" >&2
+    exit 2
+  fi
+  command+=(--part "$SLURM_ARRAY_TASK_ID/$2")
+elif [ -n "${2:-}" ]; then
   command+=(--shards "$2")
 fi
 # The script returns the job to the queue at most this often, so that a claim left by

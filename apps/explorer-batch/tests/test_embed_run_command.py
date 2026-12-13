@@ -24,7 +24,7 @@ from explorer.domain import ChunkId
 from explorer.indexes.specs import IndexSpec
 from explorer.models.embedding import EncoderSpec
 from explorer_batch.cli import EXIT_CONFIGURATION, EXIT_LATER, main
-from explorer_batch.embed import parse_shard_range
+from explorer_batch.embed import parse_part, parse_shard_range, pick_part
 
 pytestmark = pytest.mark.usefixtures("clean_environment")
 
@@ -163,6 +163,48 @@ def test_shard_range_names_its_first_and_last_shard(
 def test_wrong_shard_range_is_a_bad_parameter() -> None:
     with pytest.raises(typer.BadParameter, match="ends before it starts"):
         parse_shard_range("4-3")
+
+
+def test_embed_run_embeds_only_its_part_of_the_shards(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _export(tmp_path)
+    arguments = ["embed", "run", str(tmp_path), "--device", "cpu", "--part", "2/2"]
+    assert _run(monkeypatch, *arguments) == 0
+    assert _done(tmp_path) == ["00001.json", "00002.json"]
+
+
+def test_embed_run_with_more_parts_than_shards_exits_with_78(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _export(tmp_path)
+    arguments = ["embed", "run", str(tmp_path), "--device", "cpu", "--part", "1/4"]
+    assert _run(monkeypatch, *arguments) == EXIT_CONFIGURATION
+    assert "the export has 3 shards, fewer than 4 parts" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "selection",
+    [["--part", "0/2"], ["--part", "3/2"], ["--part", "x"], ["--part", "1/2", "--shards", "0"]],
+)
+def test_embed_run_with_a_wrong_part_exits_with_2(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, selection: list[str]
+) -> None:
+    _export(tmp_path)
+    arguments = ["embed", "run", str(tmp_path), "--device", "cpu", *selection]
+    assert _run(monkeypatch, *arguments) == 2
+    assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize(("text", "expected"), [(None, None), ("2/4", (2, 4)), (" 1/1 ", (1, 1))])
+def test_part_names_its_number_and_the_number_of_parts(
+    text: str | None, expected: tuple[int, int] | None
+) -> None:
+    assert parse_part(text) == expected
+
+
+def test_part_of_an_export_is_its_range_of_shards() -> None:
+    assert pick_part(10, 2, 4) == range(2, 5)
 
 
 @pytest.mark.linux

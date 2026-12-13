@@ -15,7 +15,7 @@ from typing import Annotated, Literal
 
 import typer
 
-from explorer.cluster_jobs.embedding import embed_shards, find_origin
+from explorer.cluster_jobs.embedding import embed_shards, find_origin, split_shards
 from explorer.cluster_jobs.export import export_chunks
 from explorer.cluster_jobs.shards import INPUT, read_export_manifest
 from explorer.cluster_jobs.stored import ChunksOutsideExport, StoredVectors
@@ -34,6 +34,7 @@ from explorer_batch.batch import batch_run, configure_logging, start_command
 # so a shard takes about 10 s, and a job that stops loses little.
 _SHARD_SIZE = 5000
 _RANGE = re.compile(r"(\d+)(?:-(\d+))?")
+_PART = re.compile(r"(\d+)/(\d+)")
 
 
 def build_embed_app() -> typer.Typer:
@@ -89,6 +90,14 @@ def build_embed_app() -> typer.Typer:
             str | None,
             typer.Option(help="The shards to embed, such as 0-99 or 7. All by default."),
         ] = None,
+        part: Annotated[
+            str | None,
+            typer.Option(
+                help="The part of the shards to embed instead of --shards, such as 2/4 for"
+                " the second of four parts of about equal size, one for each job on its"
+                " own GPU."
+            ),
+        ] = None,
         device: Annotated[
             Literal["cpu", "cuda"], typer.Option(help="Where the encoder computes.")
         ] = "cuda",
@@ -101,8 +110,14 @@ def build_embed_app() -> typer.Typer:
         # a signal then also ends the run with 75.
         with stop_on_signals(stop):
             requested = parse_shard_range(shards)
+            split = parse_part(part)
+            if requested is not None and split is not None:
+                raise typer.BadParameter("give --shards or --part, not both")
             manifest = read_export_manifest(run_folder / INPUT)
-            numbers = range(len(manifest.shards)) if requested is None else requested
+            if split is not None:
+                numbers = pick_part(len(manifest.shards), *split)
+            else:
+                numbers = range(len(manifest.shards)) if requested is None else requested
             encoder = EncoderCache(builtin_registry(), device).get(manifest.encoder)
             origin = find_origin(os.environ)
             finished = embed_shards(
@@ -137,6 +152,40 @@ def parse_shard_range(text: str | None) -> range | None:
     if last < first:
         raise typer.BadParameter(f"{text!r} ends before it starts")
     return range(first, last + 1)
+
+
+def parse_part(text: str | None) -> tuple[int, int] | None:
+    """Return the part and the number of parts that `--part` names, or None when it names none.
+
+    For example, `2/4` gives `(2, 4)`. The parts count from 1, like the tasks of a job array
+    such as `--array=1-4`.
+
+    Raises:
+        typer.BadParameter: The text is no part such as 2/4, or the part is 0 or above the
+            number of parts.
+    """
+    if text is None:
+        return None
+    match = _PART.fullmatch(text.strip())
+    if match is None:
+        raise typer.BadParameter(f"{text!r} is no part of the shards such as 2/4")
+    part, parts = int(match[1]), int(match[2])
+    if not 1 <= part <= parts:
+        raise typer.BadParameter(f"{text!r} names no part between 1 and {parts}")
+    return part, parts
+
+
+def pick_part(shards: int, part: int, parts: int) -> range:
+    """Return the shards of part `part` of `parts` of an export with `shards` shards.
+
+    The parts count from 1, as in `parse_part`.
+
+    Raises:
+        ConfigurationError: The export has fewer shards than parts.
+    """
+    if parts > shards:
+        raise ConfigurationError(f"the export has {shards} shards, fewer than {parts} parts")
+    return split_shards(shards, parts)[part - 1]
 
 
 def find_deployment_spec(deployment: Deployment, name: str | None) -> IndexSpec:

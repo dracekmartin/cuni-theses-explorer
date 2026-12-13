@@ -144,6 +144,22 @@ def embed_shards(
     return True
 
 
+def split_shards(shards: int, parts: int) -> list[range]:
+    """Return `parts` ranges of consecutive shards that hold each of the `shards` shards once.
+
+    Each range goes to one job on its own GPU. The lengths differ by at most one, so the
+    jobs end at about the same time. The ranges have no gaps, as `embed_shards` requires,
+    and do not overlap, so no job claims a shard of another. For example, 10 shards in
+    4 parts give the shards 0-1, 2-4, 5-6 and 7-9.
+
+    Raises:
+        ValueError: `parts` is below 1 or above `shards`.
+    """
+    if not 1 <= parts <= shards:
+        raise ValueError(f"{shards} shards cannot be split into {parts} parts")
+    return [range(part * shards // parts, (part + 1) * shards // parts) for part in range(parts)]
+
+
 def _embed(encoder: EmbeddingProvider, texts: Sequence[ShardText]) -> Vectors:
     vectors = np.zeros((len(texts), encoder.dimension), dtype=np.float32)
     for kind, embed in (("chunk", encoder.embed_chunks), ("query", encoder.embed_queries)):
