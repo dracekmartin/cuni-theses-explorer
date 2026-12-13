@@ -1,0 +1,403 @@
+"""Build each index under test in bench-db, search the queries of eval/v1 and record the costs.
+
+The variants:
+- hnsw: HNSW over halfvec as explorer.indexes.dense creates it, for each `m` and
+  `ef_construction` of the grid, searched with each `ef_search`.
+- binary: HNSW over `binary_quantize(vector)::bit(1024)` by Hamming distance. The cosine of
+  the full vectors orders the candidates that it finds.
+- theses: the nearest theses by the mean vector of their chunks, then an exact search among
+  the chunks of these theses only.
+- exact-db: an exact search in PostgreSQL, only for the time of a query without an index.
+
+Each setting of hnsw, binary and theses searches every query for the 200 nearest chunks,
+writes a run and a results file, and eval/score.py adds the metrics. The cost holds the
+recall@100 of chunks against exact_search.py and the median and 95th percentile of the time
+of a query, measured after 100 queries warm the cache. A build adds its time, the size of
+what it built and the memory of the container. A build is skipped when the results files of
+all its settings have metrics, so a stopped run continues with the build it did not finish.
+
+Usage, from the root of the repository:
+    uv run python experiments/08-index-scale/measure.py hnsw [--m 16] [--ef-construction 64]
+    uv run python experiments/08-index-scale/measure.py binary
+    uv run python experiments/08-index-scale/measure.py theses
+    uv run python experiments/08-index-scale/measure.py exact-db
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import statistics
+import subprocess
+import sys
+import threading
+import time
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any, LiteralString
+
+import numpy as np
+from common import (
+    DEPTH,
+    EVAL_VERSION,
+    REPO_ROOT,
+    as_halfvec_text,
+    connect_bench,
+    find_data_folder,
+    load_query_vectors,
+    rank_theses,
+    write_results,
+    write_run,
+)
+from numpy.typing import NDArray
+from psycopg import Connection, sql
+from psycopg.rows import TupleRow
+
+HNSW_M = (16, 24, 32)
+HNSW_EF_CONSTRUCTION = (64, 128, 200)
+EF_SEARCH = (200, 400, 1000)
+BINARY_CANDIDATES = (400, 1000, 2000)
+THESES = (20, 50, 100, 200)
+WARM_UP = 100
+# An exact search reads every vector for each query, so a sample gives its time.
+EXACT_SAMPLE = 100
+CONTAINER = "explorer-index-scale-bench-db-1"
+# The index under test, dropped after its measurement, so the planner never picks another.
+INDEX = "entries_test"
+
+# The workers as index_build_workers in config/deployment/dev.toml. The memory leaves room
+# for the graph of m 32, which is larger than the 3 GB that index build 1 needs.
+BUILD_SETTINGS: tuple[LiteralString, ...] = (
+    "SET maintenance_work_mem = '4GB'",
+    "SET max_parallel_maintenance_workers = 4",
+)
+HNSW_SEARCH: LiteralString = (
+    "SELECT chunk_id, thesis_id, 1 - (vector <=> %(q)s::halfvec) FROM entries"
+    " ORDER BY vector <=> %(q)s::halfvec LIMIT %(depth)s"
+)
+BINARY_SEARCH: LiteralString = (
+    "SELECT chunk_id, thesis_id, 1 - (vector <=> %(q)s::halfvec) AS score FROM ("
+    " SELECT chunk_id, thesis_id, vector FROM entries"
+    " ORDER BY binary_quantize(vector)::bit(1024) <~> binary_quantize(%(q)s::halfvec)"
+    " LIMIT %(candidates)s) AS found"
+    " ORDER BY score DESC, chunk_id LIMIT %(depth)s"
+)
+THESES_SEARCH: LiteralString = (
+    "SELECT chunk_id, thesis_id, 1 - (vector <=> %(q)s::halfvec) AS score FROM entries"
+    " WHERE thesis_id IN ("
+    "  SELECT thesis_id FROM thesis_means ORDER BY vector <=> %(q)s::halfvec LIMIT %(theses)s)"
+    " ORDER BY score DESC, chunk_id LIMIT %(depth)s"
+)
+EXACT_SEARCH: LiteralString = (
+    "SELECT chunk_id, thesis_id, 1 - (vector <=> %(q)s::halfvec) FROM entries"
+    " ORDER BY vector <=> %(q)s::halfvec, chunk_id LIMIT %(depth)s"
+)
+
+Found = list[tuple[int, str, float]]
+
+
+@dataclass(frozen=True, slots=True)
+class Build:
+    seconds: float
+    size_bytes: int
+    memory_before_bytes: int
+    memory_peak_bytes: int
+
+
+class MemorySampler:
+    """Reads the memory of the container every second while it is entered.
+
+    It counts the anonymous and shared memory of the cgroup: the processes of PostgreSQL,
+    its shared buffers and the graph that a parallel build keeps in shared memory. The page
+    cache is left out, because the kernel takes it back when memory runs short.
+    """
+
+    def __init__(self) -> None:
+        self.before = 0
+        self.peak = 0
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._sample, daemon=True)
+
+    def __enter__(self) -> MemorySampler:
+        self.before = self.peak = read_memory()
+        self._thread.start()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self._stop.set()
+        self._thread.join()
+        self.peak = max(self.peak, read_memory())
+
+    def _sample(self) -> None:
+        while not self._stop.wait(1):
+            self.peak = max(self.peak, read_memory())
+
+
+def read_memory() -> int:
+    stat = subprocess.run(
+        ["docker", "exec", CONTAINER, "cat", "/sys/fs/cgroup/memory.stat"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    values = dict(line.split() for line in stat.splitlines())
+    return int(values["anon"]) + int(values["shmem"])
+
+
+def build(bench: Connection[TupleRow], statement: sql.SQL | sql.Composed, relation: str) -> Build:
+    """Run `statement`, which creates `relation`, and return what it cost."""
+    for setting in BUILD_SETTINGS:
+        bench.execute(setting)
+    with MemorySampler() as memory:
+        started = time.monotonic()
+        bench.execute(statement)
+        seconds = time.monotonic() - started
+    row = bench.execute("SELECT pg_total_relation_size(%s)", (relation,)).fetchone()
+    assert row is not None
+    print(f"built {relation} in {seconds:.0f} s, {row[0] / 2**30:.2f} GB")
+    return Build(seconds, row[0], memory.before, memory.peak)
+
+
+def build_settings_statement(settings: Mapping[str, str]) -> sql.Composed | None:
+    """Return one statement that sets all `settings` for the transaction, as dense.py does."""
+    if not settings:
+        return None
+    calls = (
+        sql.SQL("set_config({}, {}, true)").format(sql.Literal(name), sql.Literal(value))
+        for name, value in settings.items()
+    )
+    return sql.SQL("SELECT {}").format(sql.SQL(", ").join(calls))
+
+
+def check_plan(
+    bench: Connection[TupleRow],
+    statement: LiteralString,
+    values: Mapping[str, str | int],
+    configure: sql.Composed | None,
+    index: str,
+) -> None:
+    """Fail unless the plan of `statement` reads `index`.
+
+    Without the index the planner reads the whole table, which gives a recall of almost 1
+    and slow queries that would pass for a result of the variant.
+    """
+    with bench.transaction():
+        if configure is not None:
+            bench.execute(configure)
+        plan = "\n".join(str(row[0]) for row in bench.execute("EXPLAIN " + statement, values))
+    if index not in plan:
+        raise RuntimeError(f"the plan does not read {index}:\n{plan}")
+
+
+def search_all(
+    bench: Connection[TupleRow],
+    queries: NDArray[np.float32],
+    statement: LiteralString,
+    params: Mapping[str, int],
+    settings: Mapping[str, str],
+    index: str | None,
+    warm_up: int = WARM_UP,
+) -> tuple[list[Found], list[float]]:
+    """Return the chunks found for each query, best first, and the seconds of each query.
+
+    Each query runs in a transaction of its own that sets `settings` in one statement first,
+    as explorer.indexes.dense runs it. The time leaves out the conversion of the query
+    vector to text, which is the same for every variant. The plan of the first query must
+    read `index`, if one is given. The first `warm_up` queries run once before the measured
+    pass.
+    """
+    texts = [as_halfvec_text(query) for query in queries]
+    configure = build_settings_statement(settings)
+    if index is not None:
+        check_plan(bench, statement, {"q": texts[0], "depth": DEPTH, **params}, configure, index)
+    order = [*range(min(warm_up, len(queries))), *range(len(queries))]
+    found: list[Found] = []
+    seconds: list[float] = []
+    for number in order:
+        values = {"q": texts[number], "depth": DEPTH, **params}
+        started = time.perf_counter()
+        with bench.transaction():
+            if configure is not None:
+                bench.execute(configure)
+            rows = bench.execute(statement, values).fetchall()
+        seconds.append(time.perf_counter() - started)
+        # HNSW orders by its own normalized copies of the vectors, as in explorer.indexes.dense.
+        chunks = [(row[0], row[1], float(row[2])) for row in rows]
+        found.append(sorted(chunks, key=lambda chunk: (-chunk[2], chunk[0])))
+    skipped = len(order) - len(queries)
+    return found[skipped:], seconds[skipped:]
+
+
+def is_measured(setup: str) -> bool:
+    path = find_data_folder() / "results" / f"{setup}.json"
+    return path.exists() and "metrics" in json.loads(path.read_text(encoding="utf-8"))
+
+
+def record(
+    setup: str,
+    description: str,
+    found: Sequence[Found],
+    seconds: Sequence[float],
+    strategy: Mapping[str, Any],
+    built: Build | None,
+) -> None:
+    """Write the run and the results file of one setting, and let eval/score.py score it."""
+    exact = np.load(find_data_folder() / "exact.npz")
+    query_ids = [str(query_id) for query_id in exact["query_ids"]]
+    # Each access to an array of the file reads it from the archive again.
+    exact_chunks = exact["chunk_ids"]
+    recall = statistics.mean(
+        len({chunk for chunk, _, _ in chunks[:100]} & set(exact_chunks[n, :100].tolist())) / 100
+        for n, chunks in enumerate(found)
+    )
+    rankings = {
+        query_id: rank_theses([(thesis, score) for _, thesis, score in found[n]])
+        for n, query_id in enumerate(query_ids)
+    }
+    cost: dict[str, Any] = {
+        "recall_at_100": round(recall, 4),
+        "query_ms_median": round(statistics.median(seconds) * 1000, 1),
+        "query_ms_p95": round(float(np.percentile(seconds, 95)) * 1000, 1),
+    }
+    if built is not None:
+        cost |= {
+            "index_seconds": round(built.seconds, 1),
+            "index_bytes": built.size_bytes,
+            "memory_before_bytes": built.memory_before_bytes,
+            "memory_peak_bytes": built.memory_peak_bytes,
+        }
+    path = write_results(setup, description, write_run(setup, rankings), strategy, cost)
+    score = REPO_ROOT / "eval" / "score.py"
+    subprocess.run(
+        [sys.executable, str(score), "--version", EVAL_VERSION, "--results", str(path)],
+        check=True,
+    )
+    print(f"{setup}: recall@100 {recall:.4f}, median {cost['query_ms_median']} ms")
+
+
+def load_queries() -> NDArray[np.float32]:
+    query_ids, queries = load_query_vectors()
+    exact = np.load(find_data_folder() / "exact.npz")
+    # The recall pairs the chunks of each query with those of exact_search.py by position.
+    assert [str(query_id) for query_id in exact["query_ids"]] == query_ids
+    return queries
+
+
+def drop_index(bench: Connection[TupleRow]) -> None:
+    bench.execute(sql.SQL("DROP INDEX IF EXISTS {}").format(sql.Identifier(INDEX)))
+
+
+def measure_hnsw(bench: Connection[TupleRow], m: int, ef_construction: int) -> None:
+    setups = {ef: f"hnsw-m{m}-efc{ef_construction}-ef{ef}" for ef in EF_SEARCH}
+    if all(is_measured(setup) for setup in setups.values()):
+        return
+    queries = load_queries()
+    drop_index(bench)
+    statement = sql.SQL(
+        "CREATE INDEX {} ON entries USING hnsw (vector halfvec_cosine_ops)"
+        " WITH (m = {}, ef_construction = {})"
+    ).format(sql.Identifier(INDEX), sql.Literal(m), sql.Literal(ef_construction))
+    built = build(bench, statement, INDEX)
+    for ef, setup in setups.items():
+        settings = {"hnsw.iterative_scan": "strict_order", "hnsw.ef_search": str(ef)}
+        found, seconds = search_all(bench, queries, HNSW_SEARCH, {}, settings, INDEX)
+        strategy = {"index": "hnsw", "m": m, "ef_construction": ef_construction, "ef_search": ef}
+        description = f"HNSW over halfvec, m {m}, ef_construction {ef_construction}."
+        record(setup, description, found, seconds, strategy, built)
+    drop_index(bench)
+
+
+def measure_binary(bench: Connection[TupleRow]) -> None:
+    setups = {count: f"binary-c{count}" for count in BINARY_CANDIDATES}
+    if all(is_measured(setup) for setup in setups.values()):
+        return
+    queries = load_queries()
+    drop_index(bench)
+    statement = sql.SQL(
+        "CREATE INDEX {} ON entries"
+        " USING hnsw ((binary_quantize(vector)::bit(1024)) bit_hamming_ops)"
+    ).format(sql.Identifier(INDEX))
+    built = build(bench, statement, INDEX)
+    for count, setup in setups.items():
+        # ef_search stops at 1000, and the iterative scan finds the candidates beyond it.
+        ef = min(count, 1000)
+        settings = {"hnsw.iterative_scan": "strict_order", "hnsw.ef_search": str(ef)}
+        found, seconds = search_all(
+            bench, queries, BINARY_SEARCH, {"candidates": count}, settings, INDEX
+        )
+        strategy = {
+            "index": "hnsw over binary_quantize",
+            "m": 16,
+            "ef_construction": 64,
+            "ef_search": ef,
+        }
+        description = f"HNSW over binary vectors, {count} candidates rescored by halfvec."
+        record(setup, description, found, seconds, {**strategy, "candidates": count}, built)
+    drop_index(bench)
+
+
+def measure_theses(bench: Connection[TupleRow]) -> None:
+    setups = {count: f"theses-mean-n{count}" for count in THESES}
+    if all(is_measured(setup) for setup in setups.values()):
+        return
+    queries = load_queries()
+    drop_index(bench)
+    bench.execute("DROP TABLE IF EXISTS thesis_means")
+    # pgvector averages halfvec without normalizing. The cosine ignores the length anyway.
+    statement = sql.SQL(
+        "CREATE TABLE thesis_means AS"
+        " SELECT thesis_id, avg(vector) AS vector FROM entries GROUP BY thesis_id"
+    )
+    built = build(bench, statement, "thesis_means")
+    bench.execute("ANALYZE thesis_means")
+    for count, setup in setups.items():
+        found, seconds = search_all(
+            bench, queries, THESES_SEARCH, {"theses": count}, {}, "entries_version"
+        )
+        strategy = {"index": "theses by the mean of their chunks, exact", "theses": count}
+        description = f"The {count} nearest theses by the mean vector, then their chunks."
+        record(setup, description, found, seconds, strategy, built)
+
+
+def measure_exact_db(bench: Connection[TupleRow]) -> None:
+    queries = load_queries()[:EXACT_SAMPLE]
+    drop_index(bench)
+    settings = {"enable_indexscan": "off"}
+    _, seconds = search_all(bench, queries, EXACT_SEARCH, {}, settings, None, warm_up=5)
+    times = {
+        "queries": len(seconds),
+        "query_ms_median": round(statistics.median(seconds) * 1000, 1),
+        "query_ms_p95": round(float(np.percentile(seconds, 95)) * 1000, 1),
+    }
+    path = find_data_folder() / "results" / "exact-db.json"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps(times, indent=2) + "\n", encoding="utf-8")
+    print(f"exact-db: {times}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Measure the indexes under test on v1.")
+    parser.add_argument("variant", choices=["hnsw", "binary", "theses", "exact-db"])
+    parser.add_argument("--m", type=int, choices=HNSW_M)
+    parser.add_argument("--ef-construction", type=int, choices=HNSW_EF_CONSTRUCTION)
+    args = parser.parse_args()
+    with connect_bench() as bench:
+        # pgvector tells by a notice when the graph outgrows maintenance_work_mem and the
+        # build goes on much slower on disk.
+        bench.add_notice_handler(lambda notice: print(f"notice: {notice.message_primary}"))
+        if args.variant == "hnsw":
+            for m in [args.m] if args.m else HNSW_M:
+                for ef_construction in (
+                    [args.ef_construction] if args.ef_construction else HNSW_EF_CONSTRUCTION
+                ):
+                    measure_hnsw(bench, m, ef_construction)
+        elif args.variant == "binary":
+            measure_binary(bench)
+        elif args.variant == "theses":
+            measure_theses(bench)
+        else:
+            measure_exact_db(bench)
+
+
+if __name__ == "__main__":
+    main()
