@@ -91,7 +91,10 @@ the git hooks (decision 0023).
 The CI job `web` checks the web UI. In `web/`, `npm ci` installs it from
 `package-lock.json`, and `npm run lint`, `npm run typecheck`, `npm test` and `npm run e2e`
 run the same checks. `npm run format` fixes the format. `npx playwright install chromium`
-downloads the browser for `e2e` once per machine.
+downloads the browser for `e2e` once per machine. `npm run e2e` starts the API over the
+synthetic corpus itself, so it needs `docker compose up --wait test-db` and the workspace
+from `uv sync`. On Windows, Playwright kills the API at the end, and its database `e2e_…`
+stays in `test-db` until the container stops.
 
 ## Quality boundary
 

@@ -192,8 +192,11 @@ answer is announced. Of two searches in a row, only the answer to the newer one 
 whichever comes first. The texts of the UI live in `src/texts/`, one catalog
 per language (`cs.ts`, `en.ts`) with the keys of the Czech one. The language of the UI
 goes to the API as `lang` and sets the language of the page. `src/testing/` builds
-made-up theses of a result for the tests: Vitest runs the components in jsdom with
-Testing Library, and Playwright answers the requests to the API itself.
+made-up theses of a result for the tests in Vitest, which runs the components in jsdom
+with Testing Library. Playwright runs the production build in Chromium against the API
+from `tests/e2e_api.py` of `explorer-api`, and the preview server of Vite forwards the
+requests for `/v1` to it. These tests check the page with axe against WCAG 2.1 at the
+levels A and AA before and after a search.
 
 ## 4. Components
 
