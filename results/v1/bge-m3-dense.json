@@ -1,0 +1,183 @@
+{
+  "experiment": "explorer-eval",
+  "setup": "bge-m3-dense",
+  "run": "data/runs/explorer-eval/v1/bge-m3-dense.run",
+  "fingerprint": "85e492856d1ea653",
+  "pipeline": {
+    "output": "theses",
+    "steps": {
+      "chunks": {
+        "type": "source.dense.v1",
+        "index": "chunks-1000.bge-m3",
+        "depth": 200,
+        "ef_search": 1000
+      },
+      "theses": {
+        "type": "aggregate.best.v1",
+        "input": "chunks"
+      }
+    },
+    "indexes": {
+      "chunks-1000.bge-m3": {
+        "build": 1,
+        "revision": 1
+      }
+    }
+  },
+  "cost": {
+    "query_ms_median": 139.7,
+    "query_ms_p95": 230.5,
+    "stage_ms_median": {
+      "analysis": 102.4,
+      "chunks": 32.5,
+      "theses": 0.1,
+      "visibility": 1.7
+    }
+  },
+  "refused_queries": [],
+  "eval_version": "v1",
+  "scored_at": "2026-12-13",
+  "metrics": {
+    "known_item": {
+      "all": {
+        "queries": 1478,
+        "mrr@10": 0.8935,
+        "success@1": 0.8457,
+        "success@10": 0.9723,
+        "success@100": 0.9932
+      },
+      "cross_lingual": {
+        "queries": 798,
+        "mrr@10": 0.8691,
+        "success@1": 0.8133,
+        "success@10": 0.9612,
+        "success@100": 0.9912
+      },
+      "same_language": {
+        "queries": 680,
+        "mrr@10": 0.9223,
+        "success@1": 0.8838,
+        "success@10": 0.9853,
+        "success@100": 0.9956
+      },
+      "by_type": {
+        "title": {
+          "queries": 394,
+          "mrr@10": 0.951,
+          "success@1": 0.9289,
+          "success@10": 0.9848,
+          "success@100": 0.9924
+        },
+        "about-short": {
+          "queries": 288,
+          "mrr@10": 0.8964,
+          "success@1": 0.8368,
+          "success@10": 0.9861,
+          "success@100": 1.0
+        },
+        "about-sentence": {
+          "queries": 396,
+          "mrr@10": 0.9423,
+          "success@1": 0.9091,
+          "success@10": 1.0,
+          "success@100": 1.0
+        },
+        "detail": {
+          "queries": 400,
+          "mrr@10": 0.7866,
+          "success@1": 0.7075,
+          "success@10": 0.9225,
+          "success@100": 0.9825
+        }
+      },
+      "by_lang": {
+        "cs->cs": {
+          "queries": 376,
+          "mrr@10": 0.9013,
+          "success@1": 0.859,
+          "success@10": 0.9814,
+          "success@100": 0.9973
+        },
+        "cs->en": {
+          "queries": 276,
+          "mrr@10": 0.8752,
+          "success@1": 0.8152,
+          "success@10": 0.9638,
+          "success@100": 0.9855
+        },
+        "cs->sk": {
+          "queries": 62,
+          "mrr@10": 0.8209,
+          "success@1": 0.7581,
+          "success@10": 0.9355,
+          "success@100": 1.0
+        },
+        "en->cs": {
+          "queries": 375,
+          "mrr@10": 0.8826,
+          "success@1": 0.832,
+          "success@10": 0.968,
+          "success@100": 0.992
+        },
+        "en->en": {
+          "queries": 281,
+          "mrr@10": 0.9501,
+          "success@1": 0.9181,
+          "success@10": 0.9893,
+          "success@100": 0.9929
+        },
+        "en->sk": {
+          "queries": 85,
+          "mrr@10": 0.8246,
+          "success@1": 0.7647,
+          "success@10": 0.9412,
+          "success@100": 1.0
+        },
+        "sk->sk": {
+          "queries": 23,
+          "mrr@10": 0.9239,
+          "success@1": 0.8696,
+          "success@10": 1.0,
+          "success@100": 1.0
+        }
+      }
+    },
+    "topic": {
+      "all": {
+        "queries": 50,
+        "ndcg@10": 0.632,
+        "p@10": 0.648,
+        "recall@100": 0.831,
+        "judged@10": 1.0
+      }
+    },
+    "consistency": {
+      "all": {
+        "rbo": 0.6,
+        "groups": 761
+      },
+      "by_type": {
+        "about-sentence": {
+          "rbo": 0.6452,
+          "groups": 198
+        },
+        "about-short": {
+          "rbo": 0.5862,
+          "groups": 144
+        },
+        "detail": {
+          "rbo": 0.5711,
+          "groups": 200
+        },
+        "title": {
+          "rbo": 0.6042,
+          "groups": 194
+        },
+        "topic": {
+          "rbo": 0.5221,
+          "groups": 25
+        }
+      }
+    }
+  }
+}

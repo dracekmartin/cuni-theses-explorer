@@ -1,0 +1,57 @@
+{
+  "setup": "bge-m3-dense",
+  "eval_version": "v1",
+  "baseline": "experiments/05-search-v1/results/bge-m3-semantic.json",
+  "candidate": "results/v1/bge-m3-dense.json",
+  "encoders": {
+    "chunks-1000.bge-m3": {
+      "encoder": "{\"name\":\"embed.bge-m3.v1\",\"params\":{}}",
+      "reference_outputs": "1fe01cc175122e8e"
+    }
+  },
+  "fingerprint": "de22e8f95a9460f7",
+  "criteria": [
+    {
+      "name": "mrr@10 difference",
+      "value": 0.0009,
+      "passed": true,
+      "queries": null,
+      "interval": null
+    },
+    {
+      "name": "ndcg@10 difference",
+      "value": 0.0021,
+      "passed": true,
+      "queries": null,
+      "interval": null
+    },
+    {
+      "name": "mrr@10 interval",
+      "value": 0.003124718,
+      "passed": true,
+      "queries": 1478,
+      "interval": [
+        -0.003124718,
+        0.001260874
+      ]
+    },
+    {
+      "name": "ndcg@10 interval",
+      "value": 0.00470338,
+      "passed": true,
+      "queries": 50,
+      "interval": [
+        0.00017805,
+        0.00470338
+      ]
+    },
+    {
+      "name": "mean rbo",
+      "value": 0.9780733702266361,
+      "passed": true,
+      "queries": 1528,
+      "interval": null
+    }
+  ],
+  "passed": true
+}

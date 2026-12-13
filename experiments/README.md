@@ -47,6 +47,7 @@ this table.
 | `bge-m3-qwen3` | 05 | BGE-M3, top 100 chunks rescored by Qwen3-Embedding-0.6B | 0.890 | 0.650 | v1 | dead end on the laptop: no significant gain, the 4B model is untested |
 | `bge-m3-top2` | 05 | BGE-M3, a thesis by the sum of its 2 best chunks | 0.901 | 0.661 | v1 | best balance, tuned on the test topics |
 | `bge-m3-top3`, `-top5`, `-top10` | 05 | the same with 3, 5 and 10 chunks | 0.894 to 0.860 | 0.680 to 0.699 | v1 | best on topics, worse on known items from 5 chunks, tuned on the test topics |
+| `bge-m3-dense` | `explorer-eval` | `bge-m3-semantic` in the application: HNSW in PostgreSQL with `ef_search` 1000 | 0.894 | 0.632 | v1 | the setup of the first release of the application, its regression against `bge-m3-semantic` passed with `ef_search` 1000 and failed with 200 and 400 |
 
 Not tried yet: the cross-encoder together with summing two chunks, Qwen3-Embedding-4B over
 the whole corpus.

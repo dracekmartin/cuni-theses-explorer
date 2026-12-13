@@ -7,6 +7,10 @@ output = "theses"
 type = "source.dense.v1"
 index = "chunks-1000.bge-m3"
 depth = 200
+# Experiment 05 compared the query with every chunk. Of the lengths 200, 400 and 1000 of
+# the HNSW candidate list, this is the shortest with which the regression against it
+# passes. 1000 is the limit of pgvector.
+ef_search = 1000
 
 [steps.theses]
 type = "aggregate.best.v1"
