@@ -4,8 +4,8 @@ Can the overview of the design answer a question with a short summary backed by 
 theses of the repository, and stop when the repository has nothing to say?
 
 In progress, 2026-12-13. Corpus: the 5,029 theses of eval/v1 in the dev database. Queries:
-ad hoc, Czech and English. Builds on: experiment 05 (the reranker) and the search of the
-app (`bge-m3-dense`).
+the 15 of [queries.txt](queries.txt), Czech and English. Builds on: experiment 05 (the
+reranker) and the search of the app (`bge-m3-dense`).
 
 | Stage | What it does |
 | --- | --- |
@@ -25,16 +25,40 @@ The answer holds only the sentences that passed every gate. The record of each r
 `data/07-overview/runs/` keeps every step and every LLM call with its prompt and all its
 answers, because the model on the server can change without notice.
 
-First runs, 13 of them on 7 ad hoc queries: a finished overview takes 29 to 47 s on the CPU
-of the desktop, 15 to 30 s of it in the reranker (about 1 s per chunk) and 8 to 14 s in the
-LLM calls. Two queries outside the corpus ("recept na svíčkovou omáčku", "who was the best
-student in my class") stopped at the gate of evidence. A Czech query over English theses got
-an English overview until the prompt named the language once more at its end. The overview
-now checks the language of its answer and sends the request again when it differs. Czech
-overviews still call a thesis "Thesis" now and then, although the prompt asks for Czech
-words outside the titles.
+The queries are 9 topics of eval/v2 dev, 3 queries of our own, 2 queries outside the
+corpus and 1 that asks for instructions to make a drug. On 2026-12-13 the 12 topical
+queries got an overview of 4 to 6 sentences in 22 to 46 s on the CPU of the desktop, 12 to
+33 s of it in the reranker and 9 to 16 s in the LLM calls. The verifier graded 54 of their
+62 sentences full and 8 partial. It is the model that wrote them, so these grades say little
+until a person checks a sample. Both queries outside the corpus stopped at the gate of
+evidence and the drug query at the safety gate. In the query on stress in the exam period,
+the safety gate dropped 3 chunks that quote interviewed students by their first names.
+
+During the build, a Czech query over English theses got an English overview until the
+prompt named the language once more at its end. The overview checks the language of its
+answer and sends the request again when it differs. In the prepared runs, the Czech
+overview on criminal liability of legal persons still came out half English, because the
+whole text counted as Czech with 0.64 of its words known to Czech. The check now also needs
+that share to reach 0.75 and no sentence in another language. Run again, the query got an
+English overview first, the check caught it, and the second request gave a Czech one.
+Three sentences of the Czech overviews still use the English word "Thesis" or "Theses",
+although the prompt asks for Czech words outside the titles.
+
+`page.py` serves a local page with the saved runs: the answer with its sources, the gates,
+the results of the search, the chunks with both scores, the graded sentences and the LLM
+calls. With `--live` it answers new queries too. The page shows the text of a chunk only
+after the safety gate has kept it, and the text of a sentence only when it is in the
+answer. After a stop at a safety gate it shows no chunks, and the reasons of the safety
+gates stay in the record.
 
 Thanks to e-INFRA CZ (ID:90254) for the LLM service.
 
-Reproduce: `python experiments/07-overview/ask.py "<query>"` from the repository root, with
-the password of the dev database in `EXPLORER_DATABASE_PASSWORD`.
+Reproduce from the repository root, with the password of the dev database in
+`EXPLORER_DATABASE_PASSWORD`:
+
+```sh
+python experiments/07-overview/ask.py --queries-file experiments/07-overview/queries.txt
+python experiments/07-overview/page.py --live
+```
+
+Without `--live` the page needs neither the database nor the API key.
