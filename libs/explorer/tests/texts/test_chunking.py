@@ -92,3 +92,34 @@ def test_chunking_in_a_file_of_another_name_is_refused(tmp_path: Path) -> None:
     path.write_text('name = "body"\nmax_chars = 500\n', encoding="utf-8")
     with pytest.raises(ConfigurationError, match=r"name the file body\.toml"):
         load_chunking(path)
+
+
+def test_chunking_without_a_source_splits_the_body(tmp_path: Path) -> None:
+    path = tmp_path / "body.toml"
+    path.write_text('name = "body"\nmax_chars = 500\n', encoding="utf-8")
+    assert load_chunking(path).source == "body"
+
+
+def test_chunking_of_the_metadata_needs_no_limit(tmp_path: Path) -> None:
+    path = tmp_path / "meta.toml"
+    path.write_text('name = "meta"\nsource = "metadata"\n', encoding="utf-8")
+    chunking = load_chunking(path)
+    assert (chunking.source, chunking.max_chars) == ("metadata", None)
+
+
+@pytest.mark.parametrize(
+    ("content", "problem"),
+    [
+        ('name = "body"\n', "needs max_chars"),
+        ('name = "body"\nsource = "metadata"\nmax_chars = 500\n', "takes no max_chars"),
+        ('name = "body"\nsource = "abstracts"\nmax_chars = 500\n', "source"),
+    ],
+    ids=["body-without-limit", "metadata-with-limit", "unknown-source"],
+)
+def test_chunking_with_settings_that_do_not_fit_its_source_is_refused(
+    tmp_path: Path, content: str, problem: str
+) -> None:
+    path = tmp_path / "body.toml"
+    path.write_text(content, encoding="utf-8")
+    with pytest.raises(ConfigurationError, match=problem):
+        load_chunking(path)

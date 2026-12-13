@@ -106,6 +106,24 @@ def test_schema_made_with_languages_keeps_its_chunks_and_loses_the_languages(
     assert column is None
 
 
+def test_new_chunking_of_the_body_stores_the_settings_of_older_chunkers(
+    database: DatabaseConfig, tmp_path: Path
+) -> None:
+    # Older chunkers stored only the name and the limit, and their schemas have to stay valid.
+    _chunk(database, _storage(tmp_path, {_text(1): _CZECH}), [_text(1)])
+    with connect(database, TEST_PASSWORD) as connection:
+        stored = connection.execute("SELECT chunking FROM chunks_test.settings").fetchone()
+    assert stored == ({"name": "test", "max_chars": 100},)
+
+
+def test_chunking_of_the_metadata_does_not_split_texts(
+    database: DatabaseConfig, tmp_path: Path
+) -> None:
+    metadata = ChunkingConfig(name="test", source="metadata")
+    with pytest.raises(ValueError, match="does not split the body"):
+        _chunk(database, _storage(tmp_path, {}), [], metadata)
+
+
 def test_chunking_does_not_wait_for_a_reader_of_its_chunks(
     database: DatabaseConfig, tmp_path: Path
 ) -> None:

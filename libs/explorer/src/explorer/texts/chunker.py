@@ -137,39 +137,49 @@ def chunk_texts(
     comparison leaves out the key `languages`, which older chunkers stored, and the run
     removes that key from the stored settings. `counts` gets the keys `versions_deleted`,
     `versions_chunked` and `chunks`.
+
+    Raises:
+        ValueError: The chunking makes its chunks of the metadata, not of the body.
     """
+    max_chars = chunking.max_chars
+    if chunking.source != "body" or max_chars is None:
+        raise ValueError(f"chunking {chunking.name} does not split the body")
     with passing_failures(connection, "the chunker lost the database"):
         _create_or_check_schema(connection, chunking)
         if texts is None:
             _logger.warning("the catalog names no texts to keep, nothing is chunked or deleted")
             return True
-        listed = {(text.thesis_id, text.version): text for text in texts}
+        listed = {(text.thesis_id, text.version) for text in texts}
         rows = connection.execute(
             sql.SQL("SELECT thesis_id, version FROM {}.versions").format(
                 sql.Identifier(schema_of_chunking(chunking.name))
             )
         ).fetchall()
         chunked = {(ThesisId(thesis_id), Version(version)) for thesis_id, version in rows}
-        for thesis_id, version in sorted(chunked - listed.keys()):
+        for thesis_id, version in sorted(chunked - listed):
             if stopping():
                 return False
             _delete_version(connection, chunking, thesis_id, version)
             counts["versions_deleted"] += 1
-        for key in sorted(listed.keys() - chunked):
+        for key in sorted(listed - chunked):
             if stopping():
                 return False
             content = storage.read(*key)
             # Not extracted yet, or deleted by a run of extract at the same time.
             if content is None:
                 continue
-            counts["chunks"] += _chunk_version(connection, chunking, listed[key], content)
+            pieces = split_text(content, max_chars)
+            counts["chunks"] += _write_version(connection, chunking, key, _BODY, pieces)
             counts["versions_chunked"] += 1
     return True
 
 
 def _create_or_check_schema(connection: Connection[TupleRow], chunking: ChunkingConfig) -> None:
     name = sql.Identifier(schema_of_chunking(chunking.name))
-    settings = chunking.model_dump(mode="json")
+    # A chunking of the body leaves `source` out, so it stores the same settings as before the
+    # key existed and its schema stays valid.
+    left_out = {"source"} if chunking.source == "body" else set[str]()
+    settings = chunking.model_dump(mode="json", exclude=left_out)
     with connection.transaction():
         connection.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(name))
         connection.execute(
@@ -241,17 +251,21 @@ def _delete_version(
     _logger.debug("deleted the chunks of %s %d", thesis_id, version)
 
 
-def _chunk_version(
-    connection: Connection[TupleRow], chunking: ChunkingConfig, text: BodyText, content: str
+def _write_version(
+    connection: Connection[TupleRow],
+    chunking: ChunkingConfig,
+    key: VersionKey,
+    source: str,
+    pieces: Sequence[str],
 ) -> int:
-    pieces = split_text(content, chunking.max_chars)
+    thesis_id, version = key
     name = sql.Identifier(schema_of_chunking(chunking.name))
     with connection.transaction():
         connection.execute(
             sql.SQL(
                 "INSERT INTO {}.versions (thesis_id, version, chunks) VALUES (%s, %s, %s)"
             ).format(name),
-            (text.thesis_id, text.version, len(pieces)),
+            (thesis_id, version, len(pieces)),
         )
         with connection.cursor() as cursor:
             cursor.executemany(
@@ -260,9 +274,9 @@ def _chunk_version(
                     " VALUES (%s, %s, %s, %s, %s)"
                 ).format(name),
                 [
-                    (text.thesis_id, text.version, _BODY, position, piece)
+                    (thesis_id, version, source, position, piece)
                     for position, piece in enumerate(pieces)
                 ],
             )
-    _logger.debug("thesis %s %d has %d chunks", text.thesis_id, text.version, len(pieces))
+    _logger.debug("thesis %s %d has %d chunks", thesis_id, version, len(pieces))
     return len(pieces)

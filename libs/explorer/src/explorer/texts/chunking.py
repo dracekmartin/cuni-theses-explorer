@@ -11,8 +11,9 @@ than the limit is cut at the limit.
 
 import re
 from pathlib import Path
+from typing import Literal, Self
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from explorer.config import ConfigModel, load_toml
 from explorer.domain import ConfigurationError
@@ -30,12 +31,24 @@ _OTHER_CONTROLS = re.compile(r"[\x00-\x08\x0e-\x1b]")
 class ChunkingConfig(ConfigModel):
     """The settings of one chunking, from a file such as `config/chunkings/sentences_1000.toml`.
 
-    `explorer-batch chunk` keeps the chunks of a chunking in the PostgreSQL schema
-    `chunks_<name>`, so changed settings need a new name.
+    `source` says what the chunks are made of. `body`, the default, splits the stored text of
+    a thesis into chunks of at most `max_chars` characters. `metadata` makes the chunks of
+    `build_metadata_chunks` from the catalog and takes no `max_chars`, because experiment 05
+    kept each metadata chunk whole. `explorer-batch chunk` keeps the chunks of a chunking in
+    the PostgreSQL schema `chunks_<name>`, so changed settings need a new name.
     """
 
     name: str = Field(pattern=r"^[a-z][a-z0-9_]{0,40}$")
-    max_chars: int = Field(ge=100, le=10_000)
+    source: Literal["body", "metadata"] = "body"
+    max_chars: int | None = Field(default=None, ge=100, le=10_000)
+
+    @model_validator(mode="after")
+    def _check_max_chars(self) -> Self:
+        if self.source == "body" and self.max_chars is None:
+            raise ValueError("a chunking of the body needs max_chars")
+        if self.source == "metadata" and self.max_chars is not None:
+            raise ValueError("a chunking of the metadata takes no max_chars")
+        return self
 
 
 def load_chunking(path: Path) -> ChunkingConfig:
