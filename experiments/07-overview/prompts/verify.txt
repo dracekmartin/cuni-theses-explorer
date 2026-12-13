@@ -1,0 +1,17 @@
+Decide whether the cited passages support a sentence of an overview. The sentence answers
+the question below, and words that only repeat the question need no support.
+
+Question: {query}
+
+Sentence: {sentence}
+
+Cited passages:
+{passages}
+
+Grades:
+- "full": every statement of the sentence is stated in the passages or follows directly
+  from them.
+- "partial": some statements are supported, others are not.
+- "none": the passages do not support the sentence or contradict it.
+
+Return only JSON: {"grade": "full" | "partial" | "none", "reason": "one short sentence"}

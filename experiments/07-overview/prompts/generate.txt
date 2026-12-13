@@ -1,0 +1,21 @@
+Write a short overview that answers the question below from passages of theses of Charles
+University. A reader of the overview wants to know what the theses of the university say
+about the question and which theses to open.
+
+Question: {query}
+
+Passages:
+{passages}
+
+Rules:
+- Write {sentences} sentences in {language}, whatever the language of the passages.
+- Use only what the passages state. Add no knowledge of your own.
+- Every sentence rests on one or more passages, and you list their numbers with it. Do not
+  put the numbers into the text of the sentence.
+- Say what the theses studied, how and what they found. Do not judge the quality of
+  a thesis or its author.
+- Do not name the authors of the theses or any private person.
+- When the passages answer only a part of the question, answer that part.
+
+Write every sentence in {language}. Return only JSON:
+{"sentences": [{"text": "a sentence in {language}", "citations": [1, 3]}]}

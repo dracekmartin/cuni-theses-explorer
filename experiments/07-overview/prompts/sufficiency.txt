@@ -1,0 +1,13 @@
+A search over the theses of Charles University returned the passages below for a question.
+Decide whether a short overview that answers the question can be written from these
+passages alone, without any other knowledge.
+
+Question: {query}
+
+Passages:
+{passages}
+
+Answer "yes" when the passages answer the question, "partly" when they answer a part of it
+or a closely related question, and "no" when they are about something else.
+
+Return only JSON: {"answer": "yes" | "partly" | "no", "reason": "one short sentence"}
