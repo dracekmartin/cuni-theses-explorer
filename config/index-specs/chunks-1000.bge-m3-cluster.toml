@@ -1,9 +1,0 @@
-# The same chunks and encoder as chunks-1000.bge-m3, embedded by a job on a GPU of the MFF
-# cluster and built with `explorer-batch index build --vectors`. A name of its own keeps
-# both builds current side by side, so that the two can be compared.
-name = "chunks-1000.bge-m3-cluster"
-builder = "index.dense.v1"
-chunking = "sentences_1000"
-
-[encoder]
-name = "embed.bge-m3.v1"

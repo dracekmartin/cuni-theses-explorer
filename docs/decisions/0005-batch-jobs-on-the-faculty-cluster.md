@@ -80,7 +80,9 @@ the serving node.
   ([0021](0021-models-live-services-and-regression-in-ci.md)). For this comparison the
   build from the cluster had a spec of its own, `chunks-1000.bge-m3-cluster`, with the
   setup `bge-m3-dense-cluster`. Neither stays in the repository, and the build `index_2`
-  stays in the development database as the record of the comparison.
+  stays in the development database as the record of the comparison. The export of this
+  run names the removed spec, so its vectors cannot fill the build of `chunks-1000.bge-m3`,
+  and a build of that spec from the cluster needs a new export and job.
 - Job state must be kept per shard of the corpus, so that a requeued job does not start
   from the beginning.
 
