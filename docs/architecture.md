@@ -792,14 +792,19 @@ that `check_reference_outputs` tells apart.
 A new dense build writes its entries without the HNSW index and creates the index after the
 last entry, as a unit of work of its own before the manifest. Inserting into the graph row
 by row kept a run with the vectors of the cluster at 240 to 280 chunks a second on the
-notebook, with the database busy in the inserts. A stopped run leaves the index to the next
-run, and a build without it has no manifest yet, so search does not use it. A build that
-has the index already, such as one that a run after `sync` extends, inserts into it. The
-memory and the parallel workers that PostgreSQL gives the index come from
-`index_build_memory_mb` and `index_build_workers` in the table `[database]` of the
-deployment, because they depend on the machine of the database. A parallel build keeps the
-graph in shared memory, and Docker gives a container 64 MB of it unless `shm_size` in
-`compose.yaml` says more.
+notebook, with the database busy in the inserts. On the computer of the maintainer, the
+963,758 chunks of v1 copied into a new table went in at 3,253 a second without the graph
+and at 236 a second into it. Creating the index over all of them then took 188 s with
+`maintenance_work_mem` of 3 GB and four workers, and 220 s in a run over 20,000 fewer
+chunks. With the vectors of the cluster and without the graph, the program needs more time
+than the inserts: it turns 2,030 vectors of v1 a second into the text that pgvector reads,
+21,719 characters each. A stopped run leaves the index to the next run, and a build without
+it has no manifest yet, so search does not use it. A build that has the index already, such
+as one that a run after `sync` extends, inserts into it. The memory and the parallel
+workers that PostgreSQL gives the index come from `index_build_memory_mb` and
+`index_build_workers` in the table `[database]` of the deployment, because they depend on
+the machine of the database. A parallel build keeps the graph in shared memory, and Docker
+gives a container 64 MB of it unless `shm_size` in `compose.yaml` says more.
 
 Search reads a build through `CurrentBuilds` in `explorer.indexes.current`, which finds the
 current build of a spec, and `DenseIndex` in `explorer.indexes.dense`, which returns the
@@ -1196,8 +1201,8 @@ own on the same server, with its file storage on another disk.
 
 Counts come from the full harvest of experiment 04, the times from experiment 05 on the
 notebook, the model sizes from decision 0004, and the sizes of indexes are estimates from
-published figures. The evaluation and the scaling test on the cluster decide the real
-needs.
+published figures. The vector index of v1 was built on the computer of the maintainer. The
+evaluation and the scaling test on the cluster decide the real needs.
 
 | Item | Value |
 | --- | --- |
@@ -1207,7 +1212,7 @@ needs.
 | vectors of BGE-M3 (1,024 dimensions) | 60 to 130 GB by precision, about 63 GB in half precision for 30 million chunks |
 | HNSW index over vectors in half precision | 72 to 82 GB for 31 million chunks, 18 to 21 GB for 8 million |
 | HNSW index over binary vectors, with rescoring by the full vectors | 12 to 23 GB for 31 million chunks. On 100 million vectors AWS reports a recall of 0.93 instead of 0.965 |
-| building the vector index | several hours and about 80 GB of maintenance memory for PostgreSQL |
+| building the vector index | several hours and about 80 GB of maintenance memory for PostgreSQL. Over the 963,758 chunks of v1 it took 188 s and 220 s in two runs, with `maintenance_work_mem` of 3 GB and four workers |
 | models | BGE-M3 and the reranker about 2.3 GB each in full precision, about half in float16 |
 | reranker | 0.9 s per query on the GPU of the notebook against 0.1 s without it, measured on the 5,029 theses of v1 with exact search. Not measured on a CPU or at full scale |
 | two-level retrieval: first the theses by one vector each, then the chunks of the best of them | an index of about 160,000 thesis vectors, about 0.3 GB, and the vectors of about 38,000 chunks, about 78 MB, read per query. The loss of quality is not measured |

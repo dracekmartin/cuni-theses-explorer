@@ -147,9 +147,10 @@ class DenseBuilder:
             counts["versions_removed"] += 1
         if not self._add(connection, build_id, changes.add, encoder, stopping, counts):
             return False
-        # Inserting into the graph row by row kept a run that took its vectors from a cluster
-        # job at 240 to 280 chunks a second on the notebook, so a new build creates the index
-        # once, after its last entry. A build that has the index inserts into it.
+        # On the computer of the maintainer, the 963,758 chunks of v1 copied into a new table
+        # went in at 3,253 a second without the graph and at 236 a second into it, and the
+        # index over all of them took 188 s. So a new build creates the index once, after its
+        # last entry.
         if not _has_vector_index(connection, build_id):
             if stopping():
                 return False

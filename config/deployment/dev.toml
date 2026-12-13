@@ -17,11 +17,12 @@ host = "127.0.0.1"
 port = 5432
 name = "explorer"
 user = "explorer"
-# The HNSW index of the 925,000 chunks of v1 takes 2.5 GB on disk in index build 1, so its
-# graph fits into 3 GB. compose.yaml gives the database shared memory for it. At most four
-# workers and the leader take five of the ten processors of WSL, the rest stays for tests.
-# PostgreSQL asks for fewer workers on a smaller table: the vectors lie in its TOAST table,
-# and for the 9,536 pages of index_1.entries it asks for three.
+# The graph of the HNSW index of v1 fits into 3 GB. Over a copy of the 963,758 chunks of
+# index build 1 on this computer, CREATE INDEX took 188 s with four workers (220 s in
+# a run over 20,000 fewer chunks), and pgvector did not report that the graph no longer
+# fit into maintenance_work_mem. The index of index build 1 takes 2.5 GB on disk.
+# compose.yaml gives the database shared memory for the graph. Four workers and the leader
+# take five of the ten processors of WSL, the rest stays for tests.
 index_build_memory_mb = 3072
 index_build_workers = 4
 
