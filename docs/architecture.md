@@ -116,11 +116,11 @@ Evaluation:
 | Web UI | search, thesis detail, topic map and overview in the browser. Pages for maintainers and operators are not linked from the public part | TypeScript, React |
 | Reverse proxy | HTTPS with the server certificate, static files of the web UI, limits on requests per IP address. Requests go on to the API as plain HTTP inside the server | nginx |
 | API | public REST API with a version in the path (`/v1`). The search core, the overview and the explanations run inside it as a library. It sends the topic map as one response per map version. Limits for expensive endpoints and for parallel GPU and LLM work | Python, FastAPI |
-| Model server | query embeddings, reranking and sparse weights for the API, the batch tools and the evaluation tool, on a GPU or on the CPU. By default it is our own service: it offers the in-process adapters over HTTP with the same endpoints as TEI. TEI or vLLM can take its place when throughput matters. On the notebook and in tests the models can run inside the program instead ([0004](decisions/0004-models-at-query-time.md)) | Python, FastAPI |
+| Model server | query embeddings, reranking and sparse weights for the API, the batch tools and the evaluation tool, on a GPU or on the CPU. By default it is our own service: it offers the in-process adapters over HTTP with the same endpoints as TEI. TEI or vLLM can take its place when throughput matters. On the computer of the maintainer and in tests the models can run inside the program instead ([0004](decisions/0004-models-at-query-time.md)) | Python, FastAPI |
 | Database | catalog, chunks, indexes, map data and caches | PostgreSQL with pgvector |
 | File storage | results of cluster jobs (index builds, map builds) with their manifests, kept for a repeated import, and PDFs for own text extraction. Only the batch tools use it | file system |
 | Batch tools | synchronization with DSpace, chunking, index builds and imports, map builds. Cron starts them on the serving node, heavy jobs run on the cluster (SLURM) or MetaCentrum (PBS) ([0005](decisions/0005-batch-jobs-on-the-faculty-cluster.md)) | Python |
-| Evaluation tool | runs setups over an evaluation set on the notebook or as a job on the cluster, writes TREC runs and scores them | Python |
+| Evaluation tool | runs setups over an evaluation set on the computer of the maintainer or as a job on the cluster, writes TREC runs and scores them | Python |
 | Setups | search setups: the step tree of a searcher, its parameters and index builds (section 4.1) | TOML files in the repository |
 | Index specs and chunkings | what each index is built from and with which builder (section 4.2) | TOML files in the repository |
 | Overview, explanations and map builds | method, gates, LLM and prompts of the overview and of explanations, steps and parameters of map builds (section 4.3) | TOML files in the repository |
@@ -645,8 +645,9 @@ a connection of the pool for each search.
 
 The scope of processing is a list of ids of theses, named by `scope` in the deployment
 configuration. The catalog holds every thesis. Text extraction, the chunker and the index
-builders work only on the theses in scope, and the full harvest checks only their pages. The notebook uses
-the corpus of the evaluation set v1, 5,029 theses.
+builders work only on the theses in scope, and the full harvest checks only their pages.
+`dev.toml` names the corpus of the evaluation set v1, 5,029 theses. `full.toml` names no
+scope, so every thesis is in scope.
 
 Hiding has to be quick, deletion does not. The visibility guard hides a withdrawn thesis,
 the old version of a corrected one and the body chunks of a locked one from the first
@@ -1498,7 +1499,7 @@ other scenarios have the measure in their row.
 | S6 | DSpace | withdraws a thesis, corrects it or locks its text | catalog, index builds, caches, topic map | operation | a withdrawn thesis is no longer found or shown: search, overview, explanations, map, neighbors. A corrected thesis shows only in its new version. A locked text is no longer found or quoted, the thesis stays findable by its metadata and leaves the map | hidden from the first synchronization run that sees the change, at the latest from the periodic full run. Deleted in the next runs of the extractor, the chunker and the builders, with no deadline. Backups are not cleaned (section 4.2) |
 | S7 | maintainer | switches the overview to another LLM | configuration of the overview | development or operation | the overview uses the new model, cached overviews of the old configuration are no longer served | no line of code, the fingerprint of the overview changes |
 | S8 | reviewer of the thesis | repeats a reported result | setup, index builds of the version, evaluation set | the same frozen version, the same index builds, the same adapters on the same kind of hardware | the same TREC run | identical rankings for setups whose models are self-hosted and pinned, apart from ties that another float precision can reorder. A setup with a model from e-INFRA records the model and the date, and a result that must repeat uses a self-hosted pinned model instead (decision 0004) |
-| S9 | user | sends a query | API with the default setup | the hardware that is available, without other load: Docker Compose on the notebook over the corpus of an evaluation set, and a job on the cluster with its own PostgreSQL over the index of the whole university | the ranked theses | the results within a few seconds (UC1) for 95 % of the queries of the evaluation set. Each result names the hardware and the number of chunks in the index, because no serving node is fixed (chapter 6) |
+| S9 | user | sends a query | API with the default setup | the hardware that is available, without other load: Docker Compose on the computer of the maintainer over the corpus of an evaluation set, and a job on the cluster with its own PostgreSQL over the index of the whole university | the ranked theses | the results within a few seconds (UC1) for 95 % of the queries of the evaluation set. Each result names the hardware and the number of chunks in the index, because no serving node is fixed (chapter 6) |
 
 ## 10. Decisions
 
