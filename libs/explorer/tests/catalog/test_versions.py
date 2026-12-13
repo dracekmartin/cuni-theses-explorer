@@ -4,8 +4,14 @@ from dataclasses import MISSING, fields, replace
 from hypothesis import given
 from hypothesis import strategies as st
 
-from explorer.catalog.versions import decode_files, encode_files, hash_content
-from explorer.domain import ThesisFile
+from explorer.catalog.versions import (
+    decode_files,
+    decode_metadata,
+    encode_files,
+    encode_metadata,
+    hash_content,
+)
+from explorer.domain import MetadataValue, ThesisFile
 from explorer.testing.records import BODY_PDF, BODY_TEXT, build_file, build_record
 
 
@@ -90,3 +96,14 @@ def test_no_field_of_a_file_has_a_default() -> None:
         field.default is MISSING and field.default_factory is MISSING
         for field in fields(ThesisFile)
     )
+
+
+@given(
+    metadata=st.lists(
+        st.builds(MetadataValue, field=st.text(), value=st.text(), language=_OPTIONAL_TEXT),
+        max_size=4,
+    )
+)
+def test_stored_metadata_reads_back_the_same_in_its_order(metadata: list[MetadataValue]) -> None:
+    stored = json.loads(json.dumps(encode_metadata(metadata)))
+    assert decode_metadata(stored) == tuple(metadata)
