@@ -1,0 +1,39 @@
+# The database of experiment 08: a copy of the vectors of index build 1 and the indexes
+# under test. A Compose project of its own, so `docker compose down` here leaves db and
+# test-db of compose.yaml at the root alone.
+#   docker compose -f experiments/08-index-scale/compose.yaml up --wait
+name: explorer-index-scale
+services:
+  bench-db:
+    # The image of db by the same digest, so the measurements hold for db.
+    image: pgvector/pgvector:0.8.7-pg18-trixie@sha256:ab49524d18df7200b74ac9a475e1db6297fc1eb57da4c214c63d10ecc4b754fa
+    # As in db: docker-init reaps orphans, which PostgreSQL as PID 1 would take for crashed
+    # backends.
+    init: true
+    # shared_buffers as in db, so the HNSW index of the copy of index build 1 (2.5 GB) stays
+    # in memory as it would there. The scripts set maintenance_work_mem and the workers of a build for
+    # each measurement.
+    command: ["postgres", "-c", "shared_buffers=4GB", "-c", "effective_cache_size=12GB"]
+    # A parallel build of HNSW keeps its graph in shared memory, up to maintenance_work_mem,
+    # which the scripts keep at 4 GB at most. Docker gives a container 64 MB by default.
+    shm_size: 5gb
+    environment:
+      POSTGRES_USER: bench
+      # A fixed password as in test-db: the port listens only on this computer, and the
+      # database holds only vectors and the public ids of theses.
+      POSTGRES_PASSWORD: bench
+      POSTGRES_DB: bench
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      # Docker Desktop keeps its volumes in its disk image. The maintainer moved it to D:,
+      # which has room for the indexes of all theses.
+      - bench-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "bench", "-d", "bench"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  bench-data:
