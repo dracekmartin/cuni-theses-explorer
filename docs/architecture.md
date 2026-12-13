@@ -1183,6 +1183,11 @@ their restart. The files lie in `config/deployment/`, one for each deployment, a
 password comes from the environment variable `EXPLORER_DATABASE_PASSWORD`. The LLM comes with the configuration of the
 overview, of explanations and of the map build (chapter 8).
 
+The computer of the maintainer has two deployments. The one of `dev.toml` keeps the catalog
+of every thesis, and texts, chunks and index builds only for the corpus of the evaluation
+set v1. The one of `full.toml` keeps them for the whole university, in a database of its
+own on the same server, with its file storage on another disk.
+
 ### 6.3 Hardware for the whole university
 
 Counts come from the full harvest of experiment 04, the times from experiment 05 on the

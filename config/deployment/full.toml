@@ -1,0 +1,43 @@
+# The whole university on the computer of the maintainer: every thesis gets texts, chunks
+# and indexes, in a database of its own on the server of `docker compose up --wait db`.
+# The password is the one of dev.toml, in the environment variable
+# EXPLORER_DATABASE_PASSWORD. The image creates only the database of dev.toml, so
+# `docker compose exec db createdb -U explorer explorer_whole_university` creates this one
+# once, before `explorer-batch db migrate`.
+
+# Relative paths count from the folder of this file. The texts of the whole university take
+# about 10 GB compressed (experiment 04). They lie on D:, which has more free space than C:
+# and holds the data of Docker, the chunks and indexes of the database included.
+files = "D:/cuni-theses-explorer/whole-university"
+chunkings = ["../chunkings/sentences_1000.toml"]
+# The index spec of dev.toml: a spec names the builder, the chunking and the encoder, not the
+# theses, and each database keeps its own builds of it.
+index_specs = ["../index-specs/chunks-1000.bge-m3.toml"]
+default_setup = "../setups/bge-m3-dense.toml"
+
+[database]
+host = "127.0.0.1"
+port = 5432
+name = "explorer_whole_university"
+user = "explorer"
+# The same server and limits as dev.toml. The memory of the server in compose.yaml has room
+# for one index build at a time, so the two deployments do not build at once. The graph of
+# the chunks of the whole university does not fit into 3 GB, and pgvector then builds the
+# rest of it on disk, more slowly.
+index_build_memory_mb = 3072
+index_build_workers = 4
+
+[logging]
+level = "INFO"
+
+# The same collections and the same 3 requests a second as dev.toml. The limit holds within
+# one program, so the two deployments do not harvest at once.
+[dspace]
+url = "https://dspace.cuni.cz"
+thesis_collections = ["Kvalifikační práce", "Kvalifikační práce obhajované před rokem 2006"]
+requests_per_second = 3
+
+# The computer has no NVIDIA GPU. `explorer-batch index build` embeds the chunks that have
+# no vector yet on the CPU as well.
+[models]
+device = "cpu"

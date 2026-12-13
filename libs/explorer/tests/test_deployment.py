@@ -144,6 +144,25 @@ def test_configuration_of_the_repository_names_existing_files() -> None:
     assert deployment.config.dspace.thesis_collections[0] == "Kvalifikační práce"
 
 
+def test_whole_university_differs_from_development_in_scope_files_and_database() -> None:
+    folder = Path(__file__).parents[3] / "config" / "deployment"
+    environment = {"EXPLORER_DATABASE_PASSWORD": "x"}
+    development = load_deployment(folder / "dev.toml", environment).config
+    whole = load_deployment(folder / "full.toml", environment).config
+    assert whole.scope is None
+    assert whole.files is not None
+    assert whole.files != development.files
+    assert whole.database.name != development.database.name
+    # The same server with the same limits, and the same harvest, chunks, indexes and setup.
+    same_server = whole.database.model_copy(update={"name": development.database.name})
+    assert same_server == development.database
+    assert whole.dspace == development.dspace
+    assert whole.chunkings == development.chunkings
+    assert whole.index_specs == development.index_specs
+    assert whole.default_setup == development.default_setup
+    assert whole.models == development.models
+
+
 def test_empty_lines_and_comments_of_the_scope_count_for_nothing(tmp_path: Path) -> None:
     deployment = _load_with_scope(tmp_path, "# corpus\n20.500.11956/1\n\nfake-0002\n  \n")
     assert deployment.read_scope() == {"20.500.11956/1", "fake-0002"}
