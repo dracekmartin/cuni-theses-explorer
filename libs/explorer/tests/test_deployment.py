@@ -135,7 +135,7 @@ def test_configuration_of_the_repository_names_existing_files() -> None:
     assert len(scope) == 5029
     assert deployment.config.files is not None
     names = [load_chunking(path).name for path in deployment.config.chunkings]
-    assert names == ["sentences_1000"]
+    assert names == ["sentences_1000", "metadata_cs_en"]
     # The chunking of each index spec is one that `explorer-batch chunk` of the deployment fills.
     specs = [load_index_spec(path) for path in deployment.config.index_specs]
     assert [spec.name for spec in specs] == ["chunks-1000.bge-m3"]

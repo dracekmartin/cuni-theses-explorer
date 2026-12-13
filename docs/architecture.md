@@ -58,9 +58,6 @@ The rest of this document describes the target design. The first version, the cr
 path of the thesis, leaves out the parts below. They come later, as extensions, and the
 sections that describe them say so:
 
-- metadata chunks (the title, the keywords and the abstract, one language each). Only with
-  them does search find theses without public text, about 580 of evaluation set v1
-  (section 4.2, Texts and chunks)
 - the DSpace searcher, lexical search (BM25), fusion and the reranker (section 4.1, Step
   tree)
 - filters, the cache of results and passage selection on request (section 4.1, Searcher
@@ -494,8 +491,8 @@ The package `explorer.search` holds the search core. Its modules on the critical
   withdrawn or knows in another version, the chunks of other versions, and the body chunks
   of a locked text. A thesis that the search found only through dropped chunks goes too.
   A thesis that keeps some of its chunks keeps its score, so until its index catches up it
-  can rank by a chunk that is hidden now. That takes metadata chunks, and the critical path
-  has only body chunks. `build_access_lookup` reads the access status from the catalog
+  can rank by a chunk that is hidden now. That takes metadata chunks in its index, and no
+  index spec embeds them yet. `build_access_lookup` reads the access status from the catalog
   with a connection of the pool for each search. A flow test of scenario S6 over the
   synthetic corpus checks that the first full synchronization after a change hides
   a withdrawn thesis and the body chunks of a locked text, that the next runs of the chunker and the
@@ -693,32 +690,33 @@ scope of the first version).
   PDF. Half of them are cut at about 1,320 characters and some theses have none, so the
   extractor takes the abstract from the text where the metadata abstract is missing or
   cut.
-- A chunking says how texts are split. The core starts with chunks of up to 1,000
-  characters, as in the experiments, and the evaluation decides the final size. Each chunk
-  records its thesis, version, position and source (body or metadata). Its language comes
-  from the lexical builder (section 4.1).
+- A chunking says how the texts or the metadata of versions become chunks. The core
+  starts with chunks of up to 1,000 characters, as in the experiments, and the evaluation
+  decides the final size. Each chunk records its thesis, version, position and source
+  (body or metadata). Its language comes from the lexical builder (section 4.1).
 - Metadata chunks hold the title, the keywords and the abstract, one language each.
-  Theses without public text get only metadata chunks.
+  Theses without public text get only metadata chunks, and only with them does search find
+  such theses, about 580 of evaluation set v1.
 - Each chunking has its own schema `chunks_<chunking>`, shared by all index builds over it.
   The chunker deletes the chunks of withdrawn and older versions, and the body chunks of
   texts that are no longer public. Until each build over the chunking has caught up, the
   visibility guard hides its entries of those chunks.
 
-The first version reads only the text files of DSpace and makes only body chunks. Own
-extraction from PDF, the cleaning of abstracts and metadata chunks are later extensions
-(chapter 1, scope of the first version).
+The first version reads only the text files of DSpace. Own extraction from PDF and the
+cleaning of abstracts are later extensions (chapter 1, scope of the first version).
 
 The stored texts are the record of text extraction. The file storage holds one compressed
 file for each text that the catalog lists, named by the id and the version of the thesis.
 `explorer-batch extract` downloads the missing texts, checks their size and MD5 against the
 catalog and deletes the texts that the catalog no longer lists. DSpace UK sends the address
-of a file in OAI on to its form with `/handle/`, and a locked file ends on the HTML page
-of the login.
+of a file in OAI on to its form with `/handle/`, so `extract` asks for that form directly
+and asks the address in OAI only when the form answers 404. A locked file ends on the HTML
+page of the login.
 
-A chunking is a file in `config/chunkings/` with its name and its limit of characters. The
-chunker makes the schema of a chunking with the tables `versions` and
-`chunks` and keeps the settings of the chunking there, so a changed chunking needs a new
-name. The first chunking, `sentences_1000`, splits texts as the setup bge-m3-semantic of
+A chunking is a file in `config/chunkings/` with its name, its source (`body`, the
+default, or `metadata`) and, for the body, its limit of characters. The chunker makes the
+schema of a chunking with the tables `versions` and `chunks` and keeps the settings of the
+chunking there, so a changed chunking needs a new name. The first chunking, `sentences_1000`, splits texts as the setup bge-m3-semantic of
 experiment 05: at whitespace after a full stop, an exclamation mark or a question mark,
 with sentences joined up to 1,000 characters and a longer sentence cut at the limit. The
 chunker writes no language, because decision
@@ -726,6 +724,20 @@ chunker writes no language, because decision
 a chunk to the lexical builder. A schema that the chunker made while it still wrote one
 loses its column `language` and the key `languages` of its stored settings on the next run
 of the chunker, and its chunks stay as they are.
+
+The chunking `metadata_cs_en` makes the metadata chunks of the setups bge-m3-meta-* of
+experiment 05. `explorer.texts.metadata` builds a Czech and an English chunk of each
+version. The first `dc.title` and the first `dc.title.translated` go to the English chunk
+when their language is English, otherwise to the Czech one. The keywords are the values of
+`dc.subject` in the language of the chunk, split at `|`. The abstract is `uk.abstract.cs`
+or `uk.abstract.en`, otherwise `dc.description.abstract` in the language. A chunk joins
+its titles, keywords and abstract with line feeds, is never split, and an empty chunk is
+left out. Over the 5,029 theses of evaluation set v1, 5,018 get the chunks of experiment
+05, and the other 11 have another abstract or translated title in the catalog than in its
+corpus file. `explorer-batch chunk` takes the metadata from the catalog and needs no
+`extract`. `explorer.catalog.texts.list_metadata_versions` names the current version of
+every thesis in scope that is not withdrawn, a thesis with a locked text included. The
+chunks of a version never change, because changed metadata make a new version.
 
 #### Index builds
 

@@ -2,13 +2,14 @@
 
 import sys
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Annotated, NoReturn
 
 import typer
 
 from explorer.catalog.sync import synchronize
-from explorer.catalog.texts import list_body_texts
+from explorer.catalog.texts import list_body_texts, list_metadata_versions, read_version_metadata
 from explorer.cluster_jobs.stored import count_chunks_outside_export, load_stored_vectors
 from explorer.db.connection import connect, set_index_build_limits
 from explorer.db.migrations import migrate
@@ -20,7 +21,7 @@ from explorer.indexes.specs import load_index_spec
 from explorer.models.embedding import EmbeddingProvider, EncoderCache
 from explorer.registrations import builtin_registry
 from explorer.stopping import EXIT_CONFIGURATION, EXIT_LATER
-from explorer.texts.chunker import chunk_texts
+from explorer.texts.chunker import chunk_metadata, chunk_texts
 from explorer.texts.chunking import load_chunking
 from explorer.texts.extractor import extract_texts
 from explorer.texts.storage import TextStorage
@@ -126,7 +127,7 @@ def extract(ctx: typer.Context) -> None:
 
 @app.command("chunk")
 def chunk(ctx: typer.Context) -> None:
-    """Split the stored texts into the chunks of every chunking of the deployment."""
+    """Make the chunks of every chunking of the deployment, of the stored texts or the metadata."""
     deployment = start_command(ctx)
     scope = deployment.read_scope()
     storage = TextStorage(deployment.require_files())
@@ -135,8 +136,14 @@ def chunk(ctx: typer.Context) -> None:
         raise ConfigurationError("the deployment names no chunking in chunkings")
     with batch_run(deployment, "chunk") as run:
         texts = list_body_texts(run.connection, scope)
+        versions = list_metadata_versions(run.connection, scope)
+        read_metadata = partial(read_version_metadata, run.connection)
         run.finished = all(
             chunk_texts(run.connection, chunking, storage, texts, run.stop.is_set, run.counts)
+            if chunking.source == "body"
+            else chunk_metadata(
+                run.connection, chunking, versions, read_metadata, run.stop.is_set, run.counts
+            )
             for chunking in chunkings
         )
 

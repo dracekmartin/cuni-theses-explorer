@@ -1,11 +1,12 @@
-"""The chunks of the stored texts in PostgreSQL, one schema per chunking.
+"""The chunks of the stored texts and of the metadata in PostgreSQL, one schema per chunking.
 
 The schema of a chunking, `chunks_<name>`, has the tables `settings`, `versions` and
 `chunks`. Only this module writes it, and the index builds read the chunks from it.
-`chunk_texts` makes the schema hold the chunks of exactly the texts that the catalog lists:
-it deletes the chunks of a version that the list no longer names and splits a listed text
-that has no chunks yet. The chunks of one version are written in one transaction, so
-a stopped run leaves no version split in half.
+`chunk_texts` makes the schema hold the chunks of exactly the texts that the catalog lists,
+and `chunk_metadata` of exactly the versions that it lists: each deletes the chunks of
+a version that the list no longer names and chunks a listed version that has no chunks yet.
+The chunks of one version are written in one transaction, so a stopped run leaves no
+version split in half.
 """
 
 import logging
@@ -19,12 +20,20 @@ from psycopg.rows import TupleRow
 from psycopg.types.json import Jsonb
 
 from explorer.db.connection import passing_failures
-from explorer.domain import BodyText, ChunkId, ConfigurationError, ThesisId, Version, VersionKey
+from explorer.domain import (
+    BodyText,
+    ChunkId,
+    ConfigurationError,
+    MetadataValue,
+    ThesisId,
+    Version,
+    VersionKey,
+)
 from explorer.texts.chunking import ChunkingConfig, split_text
+from explorer.texts.metadata import build_metadata_chunks
 from explorer.texts.storage import TextStorage
 
 _logger = logging.getLogger(__name__)
-_BODY = "body"
 # Older chunkers detected the language of each chunk and stored the candidate languages under
 # this key of the settings. The languages never changed the split, so their chunks stay valid.
 _OLD_LANGUAGES = "languages"
@@ -35,7 +44,8 @@ class StoredChunk:
     """One chunk of a thesis version, as `read_version` returns it."""
 
     chunk_id: ChunkId
-    # Where the text of the chunk comes from. So far only `body`, the text of the thesis.
+    # Where the text of the chunk comes from: `body` for the text of the thesis, `metadata`
+    # for its titles, keywords and abstract.
     source: str
     text: str
 
@@ -144,12 +154,64 @@ def chunk_texts(
     max_chars = chunking.max_chars
     if chunking.source != "body" or max_chars is None:
         raise ValueError(f"chunking {chunking.name} does not split the body")
+
+    def split(key: VersionKey) -> list[str] | None:
+        content = storage.read(*key)
+        # None: not extracted yet, or deleted by a run of extract at the same time.
+        return None if content is None else split_text(content, max_chars)
+
+    listed = None if texts is None else {(text.thesis_id, text.version) for text in texts}
+    return _match_versions(connection, chunking, listed, split, stopping, counts)
+
+
+def chunk_metadata(
+    connection: Connection[TupleRow],
+    chunking: ChunkingConfig,
+    versions: Sequence[VersionKey] | None,
+    read_metadata: Callable[[ThesisId, Version], Sequence[MetadataValue] | None],
+    stopping: Callable[[], bool],
+    counts: Counter[str],
+) -> bool:
+    """Make the metadata chunks of `chunking` match the listed versions, False if stopped early.
+
+    `versions` is the list from `explorer.catalog.texts.list_metadata_versions`, and
+    `read_metadata` reads the metadata of one version from the catalog. A version gets the
+    chunks of `explorer.texts.metadata.build_metadata_chunks`, and a version that
+    `read_metadata` does not find gets none yet. A version keeps its metadata while it keeps
+    its number, so its chunks never change, and a corrected thesis gets the chunks of its new
+    version. Otherwise the run works as `chunk_texts`: with None it chunks and deletes
+    nothing, a changed chunking raises `ConfigurationError`, and `counts` gets the same keys.
+
+    Raises:
+        ValueError: The chunking splits the body, not the metadata.
+    """
+    if chunking.source != "metadata":
+        raise ValueError(f"chunking {chunking.name} does not chunk the metadata")
+
+    def build(key: VersionKey) -> list[str] | None:
+        metadata = read_metadata(*key)
+        return None if metadata is None else build_metadata_chunks(metadata)
+
+    listed = None if versions is None else set(versions)
+    return _match_versions(connection, chunking, listed, build, stopping, counts)
+
+
+def _match_versions(
+    connection: Connection[TupleRow],
+    chunking: ChunkingConfig,
+    listed: set[VersionKey] | None,
+    build: Callable[[VersionKey], Sequence[str] | None],
+    stopping: Callable[[], bool],
+    counts: Counter[str],
+) -> bool:
     with passing_failures(connection, "the chunker lost the database"):
         _create_or_check_schema(connection, chunking)
-        if texts is None:
-            _logger.warning("the catalog names no texts to keep, nothing is chunked or deleted")
+        if listed is None:
+            _logger.warning(
+                "the catalog names no versions to keep, chunking %s chunks and deletes nothing",
+                chunking.name,
+            )
             return True
-        listed = {(text.thesis_id, text.version) for text in texts}
         rows = connection.execute(
             sql.SQL("SELECT thesis_id, version FROM {}.versions").format(
                 sql.Identifier(schema_of_chunking(chunking.name))
@@ -164,12 +226,12 @@ def chunk_texts(
         for key in sorted(listed - chunked):
             if stopping():
                 return False
-            content = storage.read(*key)
-            # Not extracted yet, or deleted by a run of extract at the same time.
-            if content is None:
+            pieces = build(key)
+            # Nothing to chunk now, such as a text that is not extracted yet: the version stays
+            # without chunks and the next run tries it again.
+            if pieces is None:
                 continue
-            pieces = split_text(content, max_chars)
-            counts["chunks"] += _write_version(connection, chunking, key, _BODY, pieces)
+            counts["chunks"] += _write_version(connection, chunking, key, pieces)
             counts["versions_chunked"] += 1
     return True
 
@@ -202,7 +264,7 @@ def _create_or_check_schema(connection: Connection[TupleRow], chunking: Chunking
                 "CREATE TABLE IF NOT EXISTS {}.chunks ("
                 " id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,"
                 " thesis_id text NOT NULL, version integer NOT NULL,"
-                " source text NOT NULL CHECK (source IN ('body')),"
+                " source text NOT NULL CHECK (source IN ('body', 'metadata')),"
                 " position integer NOT NULL, text text NOT NULL,"
                 " FOREIGN KEY (thesis_id, version) REFERENCES {}.versions ON DELETE CASCADE,"
                 " UNIQUE (thesis_id, version, source, position))"
@@ -255,7 +317,6 @@ def _write_version(
     connection: Connection[TupleRow],
     chunking: ChunkingConfig,
     key: VersionKey,
-    source: str,
     pieces: Sequence[str],
 ) -> int:
     thesis_id, version = key
@@ -274,7 +335,7 @@ def _write_version(
                     " VALUES (%s, %s, %s, %s, %s)"
                 ).format(name),
                 [
-                    (thesis_id, version, source, position, piece)
+                    (thesis_id, version, chunking.source, position, piece)
                     for position, piece in enumerate(pieces)
                 ],
             )

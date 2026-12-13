@@ -9,7 +9,7 @@
 # about 10 GB compressed (experiment 04). They lie on D:, which has more free space than C:
 # and holds the data of Docker, the chunks and indexes of the database included.
 files = "D:/cuni-theses-explorer/whole-university"
-chunkings = ["../chunkings/sentences_1000.toml"]
+chunkings = ["../chunkings/sentences_1000.toml", "../chunkings/metadata_cs_en.toml"]
 # The index spec of dev.toml: a spec names the builder, the chunking and the encoder, not the
 # theses, and each database keeps its own builds of it.
 index_specs = ["../index-specs/chunks-1000.bge-m3.toml"]

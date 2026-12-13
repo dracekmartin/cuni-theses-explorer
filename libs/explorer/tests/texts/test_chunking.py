@@ -87,6 +87,11 @@ def test_chunking_of_the_repository_loads() -> None:
     assert chunking.max_chars == 1000
 
 
+def test_metadata_chunking_of_the_repository_loads() -> None:
+    path = Path(__file__).parents[4] / "config" / "chunkings" / "metadata_cs_en.toml"
+    assert load_chunking(path).source == "metadata"
+
+
 def test_chunking_in_a_file_of_another_name_is_refused(tmp_path: Path) -> None:
     path = tmp_path / "other.toml"
     path.write_text('name = "body"\nmax_chars = 500\n', encoding="utf-8")

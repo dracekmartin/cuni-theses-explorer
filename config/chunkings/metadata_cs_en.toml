@@ -1,0 +1,5 @@
+# Chunks of the metadata, as in the setups bge-m3-meta-* of experiment 05: the titles, the
+# keywords and the abstract, a Czech chunk and an English chunk for each thesis version.
+# The schema chunks_metadata_cs_en holds them.
+name = "metadata_cs_en"
+source = "metadata"

@@ -6,15 +6,28 @@ import pytest
 from psycopg.types.json import Jsonb
 
 from explorer.db.connection import DatabaseConfig, connect
-from explorer.domain import BodyText, ConfigurationError, ThesisId, Version
+from explorer.domain import (
+    BodyText,
+    ConfigurationError,
+    MetadataValue,
+    ThesisId,
+    Version,
+    VersionKey,
+)
 from explorer.testing.database import TEST_PASSWORD
-from explorer.texts.chunker import chunk_texts, list_chunked_versions, read_version
+from explorer.texts.chunker import (
+    chunk_metadata,
+    chunk_texts,
+    list_chunked_versions,
+    read_version,
+)
 from explorer.texts.chunking import ChunkingConfig
 from explorer.texts.storage import TextStorage
 
 pytestmark = pytest.mark.db
 
 _CHUNKING = ChunkingConfig(name="test", max_chars=100)
+_METADATA = ChunkingConfig(name="meta", source="metadata")
 _CZECH = "Práce se zabývá vlivem teploty na růst rostlin v horských oblastech."
 _ENGLISH = "The thesis studies how temperature affects the growth of plants."
 
@@ -47,6 +60,46 @@ def _chunks(database: DatabaseConfig) -> list[tuple[str, int, int, str]]:
     with connect(database, TEST_PASSWORD) as connection:
         return connection.execute(
             "SELECT thesis_id, version, position, text FROM chunks_test.chunks"
+            " ORDER BY thesis_id, version, position"
+        ).fetchall()
+
+
+def _key(number: int, version: int = 1) -> VersionKey:
+    return ThesisId(f"fake-{number:04d}"), Version(version)
+
+
+def _metadata(number: int) -> tuple[MetadataValue, ...]:
+    return (
+        MetadataValue("dc.title", f"Název práce {number}", "cs_CZ"),
+        MetadataValue("dc.title.translated", f"Title of thesis {number}", "en_US"),
+        MetadataValue("uk.abstract.en", _ENGLISH, None),
+    )
+
+
+def _chunk_metadata(
+    database: DatabaseConfig,
+    versions: list[VersionKey] | None,
+    catalog: dict[VersionKey, tuple[MetadataValue, ...]],
+    stopping: Callable[[], bool] = lambda: False,
+    chunking: ChunkingConfig = _METADATA,
+) -> tuple[bool, Counter[str]]:
+    counts: Counter[str] = Counter()
+    with connect(database, TEST_PASSWORD) as connection:
+        finished = chunk_metadata(
+            connection,
+            chunking,
+            versions,
+            lambda thesis_id, version: catalog.get((thesis_id, version)),
+            stopping,
+            counts,
+        )
+    return finished, counts
+
+
+def _metadata_chunks(database: DatabaseConfig) -> list[tuple[str, int, str, int, str]]:
+    with connect(database, TEST_PASSWORD) as connection:
+        return connection.execute(
+            "SELECT thesis_id, version, source, position, text FROM chunks_meta.chunks"
             " ORDER BY thesis_id, version, position"
         ).fetchall()
 
@@ -295,3 +348,94 @@ def test_text_with_nul_bytes_is_chunked_without_them(
     storage = _storage(tmp_path, {_text(1): "První\x00 věta textu. Druhá\x01 věta."})
     assert _chunk(database, storage, [_text(1)])[0]
     assert [row[3] for row in _chunks(database)] == ["První věta textu. Druhá věta."]
+
+
+def test_metadata_of_a_version_becomes_its_metadata_chunks(database: DatabaseConfig) -> None:
+    finished, counts = _chunk_metadata(database, [_key(1)], {_key(1): _metadata(1)})
+    assert finished
+    assert _metadata_chunks(database) == [
+        ("fake-0001", 1, "metadata", 0, "Název práce 1"),
+        ("fake-0001", 1, "metadata", 1, f"Title of thesis 1\n{_ENGLISH}"),
+    ]
+    assert (counts["versions_chunked"], counts["chunks"]) == (1, 2)
+    with connect(database, TEST_PASSWORD) as connection:
+        stored = connection.execute("SELECT chunking FROM chunks_meta.settings").fetchone()
+    assert stored == ({"name": "meta", "source": "metadata", "max_chars": None},)
+
+
+def test_metadata_chunks_follow_the_listed_versions(database: DatabaseConfig) -> None:
+    catalog = {_key(1): _metadata(1), _key(1, 2): _metadata(5), _key(2): _metadata(2)}
+    _chunk_metadata(database, [_key(1), _key(2)], catalog)
+    _, counts = _chunk_metadata(database, [_key(1, 2), _key(2)], catalog)
+    assert [row[:2] + row[3:] for row in _metadata_chunks(database)] == [
+        ("fake-0001", 2, 0, "Název práce 5"),
+        ("fake-0001", 2, 1, f"Title of thesis 5\n{_ENGLISH}"),
+        ("fake-0002", 1, 0, "Název práce 2"),
+        ("fake-0002", 1, 1, f"Title of thesis 2\n{_ENGLISH}"),
+    ]
+    assert (counts["versions_deleted"], counts["versions_chunked"]) == (1, 1)
+
+
+def test_catalog_without_metadata_versions_deletes_no_metadata_chunk(
+    database: DatabaseConfig,
+) -> None:
+    _chunk_metadata(database, [_key(1)], {_key(1): _metadata(1)})
+    assert _chunk_metadata(database, None, {})[0]
+    assert len(_metadata_chunks(database)) == 2
+
+
+def test_version_whose_metadata_is_not_found_gets_chunks_on_a_later_run(
+    database: DatabaseConfig,
+) -> None:
+    _chunk_metadata(database, [_key(1)], {})
+    with connect(database, TEST_PASSWORD) as connection:
+        assert list_chunked_versions(connection, _METADATA.name) == {}
+    _chunk_metadata(database, [_key(1)], {_key(1): _metadata(1)})
+    assert len(_metadata_chunks(database)) == 2
+
+
+def test_version_without_titles_and_abstracts_is_chunked_once_without_chunks(
+    database: DatabaseConfig,
+) -> None:
+    catalog = {_key(1): (MetadataValue("dc.creator", "Testová, Alena", None),)}
+    _, first = _chunk_metadata(database, [_key(1)], catalog)
+    _, second = _chunk_metadata(database, [_key(1)], catalog)
+    assert _metadata_chunks(database) == []
+    assert (first["versions_chunked"], second["versions_chunked"]) == (1, 0)
+
+
+@pytest.mark.parametrize("units", [1, 2, 3])
+def test_stopped_metadata_chunking_continues_to_the_same_chunks(
+    database: DatabaseConfig, units: int
+) -> None:
+    versions = [_key(number) for number in range(1, 5)]
+    catalog = {key: _metadata(number) for number, key in enumerate(versions, start=1)}
+    assert _chunk_metadata(database, versions, catalog)[0]
+    expected = _metadata_chunks(database)
+    with connect(database, TEST_PASSWORD) as connection:
+        connection.execute("DROP SCHEMA chunks_meta CASCADE")
+    done: Counter[str] = Counter()
+
+    def stopping() -> bool:
+        done["checks"] += 1
+        return done["checks"] > units
+
+    assert not _chunk_metadata(database, versions, catalog, stopping)[0]
+    assert len({row[0] for row in _metadata_chunks(database)}) == units
+    _, counts = _chunk_metadata(database, versions, catalog)
+    assert _metadata_chunks(database) == expected
+    assert counts["versions_chunked"] == len(versions) - units
+
+
+def test_chunking_of_the_body_does_not_chunk_the_metadata(database: DatabaseConfig) -> None:
+    with pytest.raises(ValueError, match="does not chunk the metadata"):
+        _chunk_metadata(database, [], {}, chunking=_CHUNKING)
+
+
+def test_metadata_chunking_under_the_name_of_a_body_chunking_is_refused(
+    database: DatabaseConfig, tmp_path: Path
+) -> None:
+    _chunk(database, _storage(tmp_path, {_text(1): _CZECH}), [_text(1)])
+    renamed = _METADATA.model_copy(update={"name": _CHUNKING.name})
+    with pytest.raises(ConfigurationError, match="give it a new name"):
+        _chunk_metadata(database, [], {}, chunking=renamed)
