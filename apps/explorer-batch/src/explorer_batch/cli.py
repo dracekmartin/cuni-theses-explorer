@@ -24,7 +24,7 @@ from explorer.texts.chunker import chunk_texts
 from explorer.texts.chunking import load_chunking
 from explorer.texts.extractor import extract_texts
 from explorer.texts.storage import TextStorage
-from explorer_batch.batch import MainOptions, batch_run, configure_logging, start_command
+from explorer_batch.batch import MainOptions, batch_run, start_command
 from explorer_batch.embed import build_embed_app, build_export_encoder, find_spec_of_export
 
 __all__ = ["EXIT_CONFIGURATION", "EXIT_LATER", "app", "main"]
@@ -41,7 +41,7 @@ index_app = typer.Typer(
     no_args_is_help=True, pretty_exceptions_enable=False, help="The builds of the index specs."
 )
 app.add_typer(index_app, name="index")
-app.add_typer(build_embed_app(start_command, configure_logging), name="embed")
+app.add_typer(build_embed_app(), name="embed")
 
 
 @app.callback()

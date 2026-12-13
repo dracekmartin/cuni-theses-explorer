@@ -10,7 +10,6 @@ the build accept the same specs.
 import os
 import re
 from collections import Counter
-from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -29,7 +28,7 @@ from explorer.indexes.specs import IndexSpec, load_index_spec
 from explorer.models.embedding import EMBEDDING, EmbeddingProvider, EncoderCache
 from explorer.registrations import builtin_registry
 from explorer.stopping import EXIT_LATER, StopFlag, stop_on_signals
-from explorer_batch.batch import batch_run
+from explorer_batch.batch import batch_run, configure_logging, start_command
 
 # BGE-M3 embedded about 520 chunks of theses a second on an L40S in a probe on 2026-11-29,
 # so a shard takes about 10 s, and a job that stops loses little.
@@ -37,14 +36,10 @@ _SHARD_SIZE = 5000
 _RANGE = re.compile(r"(\d+)(?:-(\d+))?")
 
 
-def build_embed_app(
-    start_command: Callable[[typer.Context], Deployment],
-    configure_logging: Callable[[LoggingConfig], None],
-) -> typer.Typer:
-    """Return the group `embed`, whose commands set up logging with the program's functions.
+def build_embed_app() -> typer.Typer:
+    """Return the group `embed` of `explorer-batch`.
 
-    `export` loads the deployment with `start_command`. `run` has no deployment and passes
-    the default settings of logging to `configure_logging`.
+    `run` has no deployment, so it logs with the default settings of logging.
     """
     # A pretty traceback lists local variables, among them secrets and texts of theses.
     app = typer.Typer(
