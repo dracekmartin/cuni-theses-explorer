@@ -56,14 +56,64 @@ better on the topics, it covers the theses without an abstract, and it needs no 
 theses) would take about 33 hours on this CPU. The chunk pairs stay for the explanations
 of edges, because they store the three best chunk pairs of each edge.
 
-Reproduce from the repository root, with the dev database running and its password in
-`EXPLORER_DATABASE_PASSWORD`:
+## Map v1
+
+`data/06-maps/map-v1.html` is one file of 4 MB that opens in a browser without a server.
+The scripts of the map are inside it. Only fonts and two stylesheets come from the
+internet, and with them blocked the map works the same with the fonts of the browser.
+The map shows the 5,010 theses as points with topic labels in two layers: 16 areas at
+first, 96 topics after zooming in. The search box looks in the titles. The colors
+switch between topics, faculty, thesis type, language and year, and a click on a color
+in the legend selects its theses. Dragging over the histogram selects a range of years.
+A point shows its title, faculty, type, year and language, with no names of people, and
+a click opens the thesis in DSpace.
+
+`topic_map.py` lays out the neighbor graph of `chunk-mean` with UMAP, each thesis with
+its 14 nearest neighbors, in 5 dimensions for clustering and in 2 for the picture (under 30 s).
+HDBSCAN, run by BERTopic, finds 96 topics of 15 to 98 theses (median 31) in the 5
+dimensions and leaves 1,322 theses (26%) in no topic. They stay grey on the map. Ward
+linkage of the topic centers merges the topics into 16 areas. `gpt-oss-120b` names each
+topic from its 10 most typical words (c-TF-IDF over titles and abstracts), its three
+largest faculties and the 8 titles nearest its center, and then each area from the names
+of its topics. The 112 requests took less than a minute. The answers are in
+`data/06-maps/llm/topic-labels/`, next to those of a first run.
+
+Most names fit the titles, such as "Alkaloidy Amaryllidaceae a neuroaktivita" or
+"Essenciální zařízení a soutěžní právo". Some are clumsy ("Povodní a podzemních vod"),
+two topics of one area get nearly the same name ("Kondice, hmotnost a výkonnost" and
+"Kondiční výkonnost sportovců"), and some topics fall into an area that does not suit
+them, such as "Motivace a odměňování v sociálních službách" under education. The first
+run gave the model only words that occur in at least three topics, and its names were
+vaguer, such as "Essence a regulace soutěže" for the same topic of competition law. In
+39 of the 96 topics no faculty has two thirds of the theses. The layout is a ring:
+pharmacy and biochemistry at the top, medicine and rehabilitation on the right, the
+natural sciences on the left, education in the middle, and law, the social sciences and
+the humanities at the bottom.
+
+Nine theses lie far from all others. In the three checked, the text from the PDF is only
+stray characters, probably because the fonts of the PDF have no map to Unicode. The
+vectors of the nine are alike because of this text. The first view of the map leaves
+them out, and zooming out shows them.
+
+## Reproduce
+
+From the repository root, with the dev database running and its password in
+`EXPLORER_DATABASE_PASSWORD`, and the key of e-INFRA CZ in `.env` as `EINFRA_API_KEY`:
 
 ```sh
 uv run python experiments/06-maps/thesis_vectors.py
 uv run python experiments/06-maps/chunk_pairs.py
 uv run python experiments/06-maps/compare_neighbors.py
+uv run python experiments/06-maps/topic_map.py
 ```
 
 The outputs, three examples with the titles of the neighbors included, are in
-`data/06-maps/`.
+`data/06-maps/`. `topic_map.py` needs no database. A rerun reads the saved answers of
+the LLM and sends no request while the topics stay the same. On Windows it needs
+`PYTHONUTF8=1` the first time, when datamapplot downloads its scripts and prints marks
+the console cannot show.
+
+## Acknowledgement
+
+Computational resources were provided by the e-INFRA CZ project (ID:90254), supported by
+the Ministry of Education, Youth and Sports of the Czech Republic.
