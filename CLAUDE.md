@@ -22,9 +22,9 @@ and ideation documents live in the sibling repo `dracekmartin/diplomkaManagement
 - `eval/`: versioned evaluation data (corpus, queries, relevance judgments) and the
   scorer, see `eval/README.md`
 - `data/`: local experiment data (PDFs, extracted texts, indexes, runs), and the file
-  storage of the application on the notebook in `data/explorer/`, git-ignored
+  storage of the development deployment in `data/explorer/`, git-ignored
 - `config/`: TOML configuration of the application, `deployment/` with one file per
-  deployment (`dev.toml` for the notebook), `chunkings/` with one file per chunking,
+  deployment (`dev.toml` for development), `chunkings/` with one file per chunking,
   `index-specs/` with one file per index spec
 - `config/setups/`: one file per search setup. A setup with a reported result is never
   edited, a change makes a new file
