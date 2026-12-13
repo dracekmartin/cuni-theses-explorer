@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 
 from overview import Overview, valid_overview, valid_safety
 from passages import Passage, Settings
+
+from explorer.texts.languages import SimplemmaDetector
 
 
 class ScriptedLLM:
@@ -21,7 +24,8 @@ class ScriptedLLM:
 
 
 def _overview(llm: ScriptedLLM) -> Overview:
-    return Overview(None, None, None, llm, "https://dspace.test", Settings())  # pyright: ignore[reportArgumentType]
+    platform = SimpleNamespace(setup=SimpleNamespace(language_detector=SimplemmaDetector()))
+    return Overview(platform, None, None, llm, "https://dspace.test", Settings())  # pyright: ignore[reportArgumentType]
 
 
 def _passage(number: int) -> Passage:
@@ -63,6 +67,22 @@ def test_a_refused_query_stops_before_the_gate_of_evidence() -> None:
     assert _overview(llm)._check_input("q", chosen, record) is None
     assert llm.steps == ["safety of the input"]
     assert record["stopped"]["gate"] == "safety"
+
+
+def test_one_english_sentence_in_a_czech_overview_counts_as_another_language() -> None:
+    czech = [
+        "Práce zkoumají, jak studenti zvládají stres ve zkouškovém období.",
+        "Autoři popisují, co studentům pomáhá a co jim naopak škodí.",
+        "Většina studentů se podle nich učí plánovat čas a odpočívat.",
+    ]
+    english = "The theses also find that students who sleep well cope better with the exams."
+    overview = _overview(ScriptedLLM([]))
+
+    def written(texts: list[str]) -> dict[str, Any]:
+        return {"sentences": [{"text": text, "citations": [1]} for text in texts]}
+
+    assert not overview._drifted(written(czech), "cs")
+    assert overview._drifted(written([*czech, english]), "cs")
 
 
 def test_a_sentence_that_cites_only_unchosen_chunks_is_unsupported_without_a_call() -> None:

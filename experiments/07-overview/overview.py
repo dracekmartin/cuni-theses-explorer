@@ -50,6 +50,7 @@ DEPLOYMENT = REPO_ROOT / "config" / "deployment" / "dev.toml"
 SETUP = REPO_ROOT / "config" / "setups" / "bge-m3-dense.toml"
 # The detected language of a query wins over the language of the UI when the dictionary of
 # that language knows at least this share of its words. A guess for the prototype, not tuned.
+# An overview needs the same share in the language of the answer.
 CONFIDENT_LANGUAGE = 0.75
 # e-INFRA allows 4 requests at once per key. A request that timed out at the client can
 # still run on the server, so three leave it room.
@@ -285,10 +286,21 @@ class Overview:
         record["answer"] = kept
 
     def _drifted(self, written: dict[str, Any], expected: str) -> bool:
-        """Tell whether the detector finds the overview in another language than `expected`."""
-        text = " ".join(sentence["text"] for sentence in written["sentences"])
-        detected, _ = self._platform.setup.language_detector.detect(text, QUERY_LANGUAGES)
-        return detected is not None and detected.value != expected
+        """Tell whether the overview, or one of its sentences, is not in `expected`.
+
+        On 2026-12-13 a Czech overview mixed English and Czech within its sentences. The
+        whole text still came out Czech, with 0.64 of its words known to Czech, and one
+        sentence came out English. Clean overviews had at least 0.86.
+        """
+        detector = self._platform.setup.language_detector
+        texts = [sentence["text"] for sentence in written["sentences"]]
+        detected, share = detector.detect(" ".join(texts), QUERY_LANGUAGES)
+        if detected is None or detected.value != expected or share < CONFIDENT_LANGUAGE:
+            return True
+        return any(
+            language is not None and language.value != expected
+            for language, _ in (detector.detect(text, QUERY_LANGUAGES) for text in texts)
+        )
 
     def _verify(
         self,
