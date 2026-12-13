@@ -48,6 +48,16 @@ def _query(text: str) -> Vector:
     return fake_encoder.FACTORY.create(_ENCODER.params, "test").embed_queries([text])[0]
 
 
+def _turn_off_sequential_scans(database: DatabaseConfig) -> None:
+    # Without sequential scans the planner takes the HNSW index even for a table this small.
+    with connect(database, TEST_PASSWORD) as connection:
+        connection.execute(
+            sql.SQL("ALTER DATABASE {} SET enable_seqscan = off").format(
+                sql.Identifier(database.name)
+            )
+        )
+
+
 def test_nearest_chunk_to_the_text_of_a_chunk_is_that_chunk(
     database: DatabaseConfig, tmp_path: Path
 ) -> None:
@@ -74,13 +84,7 @@ def test_hnsw_and_exact_search_return_more_than_forty_chunks_alike(
     database: DatabaseConfig, tmp_path: Path
 ) -> None:
     _build(database, tmp_path, sentences=20)
-    # Without sequential scans the planner takes the HNSW index even for a table this small.
-    with connect(database, TEST_PASSWORD) as connection:
-        connection.execute(
-            sql.SQL("ALTER DATABASE {} SET enable_seqscan = off").format(
-                sql.Identifier(database.name)
-            )
-        )
+    _turn_off_sequential_scans(database)
     query = _query("Věta číslo 7 syntetické práce 2 popisuje jedno téma práce.")
     registry = builtin_registry()
     with open_pool(database, TEST_PASSWORD) as pool:
@@ -92,6 +96,21 @@ def test_hnsw_and_exact_search_return_more_than_forty_chunks_alike(
     assert [c.score for c in found] == [c.score for c in expected]
     for ranking in (found, expected):
         assert list(ranking) == sorted(ranking, key=lambda c: (-c.score, c.chunk_id))
+
+
+@pytest.mark.parametrize("ef_search", [1, 1000])
+def test_hnsw_returns_the_requested_count_whatever_its_candidate_list(
+    database: DatabaseConfig, tmp_path: Path, ef_search: int
+) -> None:
+    _build(database, tmp_path, sentences=20)
+    _turn_off_sequential_scans(database)
+    query = _query("Věta číslo 7 syntetické práce 2 popisuje jedno téma práce.")
+    with open_pool(database, TEST_PASSWORD) as pool:
+        index = CurrentBuilds(pool, builtin_registry()).find_dense_index(_SPEC.name)
+        found = index.find_nearest(query, 50, ef_search)
+    # A list of one entry still fills the request, because the iterative scan goes on past
+    # it, and pgvector takes 1000, its limit.
+    assert len(found) == 50
 
 
 def test_spec_without_a_finished_build_is_a_configuration_error(

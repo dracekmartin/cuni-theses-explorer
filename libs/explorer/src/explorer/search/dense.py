@@ -27,6 +27,11 @@ class DenseParams(ConfigModel):
     # The step returns at most this many chunks. The search that `bge-m3-dense` reproduces
     # kept 200.
     depth: int = Field(default=200, ge=1)
+    # The length of the candidate list of HNSW, `hnsw.ef_search` of pgvector, which allows
+    # at most 1000. A longer list misses fewer of the nearest chunks and takes longer. The
+    # key exists because a larger `depth` would also pass more chunks to the next step.
+    # Without it the index chooses the length.
+    ef_search: int | None = Field(default=None, ge=1, le=1000)
 
 
 class DenseSource(Step):
@@ -55,7 +60,8 @@ class DenseSource(Step):
         self, query: Query, inputs: Sequence[Ranking], indexes: Mapping[str, DenseIndex]
     ) -> Ranking:
         index = indexes[self._params.index]
-        nearest = index.find_nearest(query.find_embedding(index.encoder), self._params.depth)
+        vector = query.find_embedding(index.encoder)
+        nearest = index.find_nearest(vector, self._params.depth, self._params.ef_search)
         return rank_nearest_chunks(nearest)
 
 

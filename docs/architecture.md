@@ -455,7 +455,8 @@ The package `explorer.search` holds the search core. Its modules on the critical
   inputs rank, so the loader can refuse a step that gets chunks where it needs theses.
 - `dense`: `source.dense.v1` returns the chunks nearest to the query in the current build of
   an index spec, 200 by default as in experiment 05. It turns the chunks that the index
-  finds into a ranking of chunks.
+  finds into a ranking of chunks. Its key `ef_search` sets the length of the candidate list
+  of HNSW separately from the depth.
 - `aggregate`: `aggregate.best.v1` ranks each thesis by its best chunk.
 - `pipeline`: the setup file and `PipelineSearcher`. A setup file in `config/setups/` has
   a `name` equal to the name of the file, an `output` and the tables `[steps.<name>]`, as
@@ -804,9 +805,10 @@ current build of a spec, and `DenseIndex` in `explorer.indexes.dense`, which ret
 chunks whose vectors have the highest cosine with the vector of a query. HNSW searches with
 a list as long as the request, up to 1000, and with an iterative scan above that, so it
 returns as many chunks as the query asks for and not only the 40 that its list holds by
-default. A `DenseIndex` from `CurrentBuilds` with `exact` compares the query with every
-entry instead and decides equal scores by the chunk id, so that a stored run gives the same
-ranking again.
+default. A step `source.dense.v1` with the key `ef_search` sets the length of the list
+itself, from 1 to 1000. A `DenseIndex` from `CurrentBuilds` with `exact` compares the query
+with every entry instead and decides equal scores by the chunk id, so that a stored run
+gives the same ranking again.
 
 Where builds run:
 

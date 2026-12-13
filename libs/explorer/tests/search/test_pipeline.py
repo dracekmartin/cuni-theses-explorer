@@ -37,7 +37,12 @@ def test_settings_fill_in_the_defaults() -> None:
     assert settings == {
         "output": "theses",
         "steps": {
-            "chunks": {"type": "source.dense.v1", "index": "chunks.fake", "depth": 200},
+            "chunks": {
+                "type": "source.dense.v1",
+                "index": "chunks.fake",
+                "depth": 200,
+                "ef_search": None,
+            },
             "theses": {"type": "aggregate.best.v1", "input": "chunks"},
         },
     }

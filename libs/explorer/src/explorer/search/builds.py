@@ -41,11 +41,15 @@ class DenseIndex(Protocol):
         """
         ...
 
-    def find_nearest(self, vector: Vector, count: int) -> Sequence[NearestChunk]:
+    def find_nearest(
+        self, vector: Vector, count: int, ef_search: int | None = None
+    ) -> Sequence[NearestChunk]:
         """Return at most `count` chunks with a high cosine with `vector`, the best first.
 
         Of chunks with an equal score the lower chunk id comes first. An index may search
         approximately, as HNSW does, and miss a chunk that a search of every entry returns.
+        `ef_search` sets the length of the candidate list of such a search, from 1 to 1000,
+        and `None` leaves it to the index. An index that compares every entry ignores it.
         """
         ...
 

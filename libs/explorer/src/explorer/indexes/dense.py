@@ -267,13 +267,17 @@ class DenseIndex:
         """
         return self._reference_outputs
 
-    def find_nearest(self, vector: Vector, count: int) -> tuple[NearestChunk, ...]:
+    def find_nearest(
+        self, vector: Vector, count: int, ef_search: int | None = None
+    ) -> tuple[NearestChunk, ...]:
         """Return at most `count` chunks whose vectors have the highest cosine with `vector`.
 
         The best come first, and of chunks with an equal score the lower chunk id. The HNSW
         index finds them without comparing every entry, so a chunk can be missing that an
-        exact search would return. An index created with `exact` compares every entry, and
-        it returns the same chunks on every run, even where scores tie at the last place.
+        exact search would return. A longer candidate list `ef_search` misses fewer, and
+        `choose_ef_search` gives its length. An index created with `exact` compares every
+        entry and ignores `ef_search`. It returns the same chunks on every run, even where
+        scores tie at the last place.
         """
         schema = sql.Identifier(schema_of_build(self._build_id))
         query = _as_text(vector)
@@ -287,14 +291,13 @@ class DenseIndex:
                 connection.execute("SET LOCAL enable_indexscan = off")
                 order = sql.SQL("ORDER BY vector <=> %s::halfvec, chunk_id")
             else:
-                # HNSW returns at most `hnsw.ef_search` entries, 40 by default, which is also
-                # the shortest list here. A list as long as the request gives up to 1000, the
-                # limit of `ef_search`. Above that the iterative scan goes on past the list,
-                # up to `hnsw.max_scan_tuples` entries that it visits, 20,000 by default.
+                # One pass of HNSW finds at most `hnsw.ef_search` entries. The iterative scan
+                # goes on past them until the request is full, up to `hnsw.max_scan_tuples`
+                # entries that it visits, 20,000 by default.
                 connection.execute(
                     "SELECT set_config('hnsw.iterative_scan', 'strict_order', true),"
                     " set_config('hnsw.ef_search', %s, true)",
-                    (str(min(max(count, 40), 1000)),),
+                    (str(choose_ef_search(count, ef_search)),),
                 )
                 order = sql.SQL("ORDER BY vector <=> %s::halfvec")
             rows = connection.execute(
@@ -311,6 +314,16 @@ class DenseIndex:
         # HNSW orders by the distances of its own normalized copies of the vectors, which
         # can differ from the score in the last digits.
         return tuple(sorted(found, key=lambda chunk: (-chunk.score, chunk.chunk_id)))
+
+
+def choose_ef_search(count: int, ef_search: int | None) -> int:
+    """Return the length of the HNSW candidate list for a request of `count` chunks.
+
+    A given `ef_search` wins. Without it the list is as long as the request, so that one
+    pass finds the whole request, but at least 40, the default of pgvector, and at most
+    1000, its limit.
+    """
+    return min(max(count, 40), 1000) if ef_search is None else ef_search
 
 
 FACTORY = Factory(

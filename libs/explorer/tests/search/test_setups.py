@@ -39,6 +39,7 @@ output = "theses"
 type = "source.dense.v1"
 index = "chunks.fake"
 depth = {depth}
+{step_keys}
 
 [steps.theses]
 type = "aggregate.best.v1"
@@ -54,12 +55,19 @@ def _write(
     folder: Path,
     name: str,
     depth: int = 200,
+    step_keys: str = "",
     file_name: str | None = None,
     detector: str = "language.simplemma.v1",
     detector_keys: str = "",
 ) -> Path:
     path = folder / f"{file_name or name}.toml"
-    content = _SETUP.format(name=name, depth=depth, detector=detector, detector_keys=detector_keys)
+    content = _SETUP.format(
+        name=name,
+        depth=depth,
+        step_keys=step_keys,
+        detector=detector,
+        detector_keys=detector_keys,
+    )
     path.write_text(content, encoding="utf-8")
     return path
 
@@ -202,9 +210,15 @@ def test_error_in_a_step_names_the_file(tmp_path: Path) -> None:
 def test_fingerprint_changes_with_the_settings_and_the_revision(tmp_path: Path) -> None:
     base = _load(_write(tmp_path, "base")).fingerprint
     deeper = _load(_write(tmp_path, "deeper", depth=100)).fingerprint
+    longer = _load(_write(tmp_path, "longer", step_keys="ef_search = 400")).fingerprint
     later = FakeDenseIndex(SAMPLE_CHUNKS, IndexBuild(build_id=1, revision=2))
     updated = _load(_write(tmp_path, "updated"), FakeCurrentBuilds({"chunks.fake": later}))
-    assert len({base, deeper, updated.fingerprint}) == 3
+    assert len({base, deeper, longer, updated.fingerprint}) == 4
+
+
+def test_candidate_list_longer_than_pgvector_allows_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(ConfigurationError, match=r"(?s)test\.toml: step 'chunks'.*ef_search"):
+        _load(_write(tmp_path, "test", step_keys="ef_search = 1001"))
 
 
 def test_setup_reads_the_build_it_loaded_with_until_it_loads_again(tmp_path: Path) -> None:

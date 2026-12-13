@@ -69,7 +69,11 @@ class FakeDenseIndex:
     def reference_outputs(self) -> ReferenceOutputs:
         return self._reference_outputs
 
-    def find_nearest(self, vector: Vector, count: int) -> tuple[NearestChunk, ...]:
+    def find_nearest(
+        self, vector: Vector, count: int, ef_search: int | None = None
+    ) -> tuple[NearestChunk, ...]:
+        # The fake compares every chunk, so it has no candidate list to set.
+        del ef_search
         # The fake encoder returns vectors of length 1, so the dot product is the cosine.
         scores = self._vectors @ vector
         found = [
