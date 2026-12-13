@@ -5,11 +5,13 @@ The variants:
   `ef_construction` of the grid, searched with each `ef_search`.
 - binary: HNSW over `binary_quantize(vector)::bit(1024)` by Hamming distance. The cosine of
   the full vectors orders the candidates that it finds.
-- theses: the nearest theses by the mean vector of their chunks, then an exact search among
-  the chunks of these theses only.
+- theses-mean: the nearest theses by the mean vector of their chunks, then an exact search
+  among the chunks of these theses only.
+- theses-text: the same with the vectors of the title and abstract of each thesis from
+  encode_thesis_texts.py. A thesis is as near as the nearest of its texts.
 - exact-db: an exact search in PostgreSQL, only for the time of a query without an index.
 
-Each setting of hnsw, binary and theses searches every query for the 200 nearest chunks,
+Each setting of the variants other than exact-db searches every query for the 200 nearest chunks,
 writes a run and a results file, and eval/score.py adds the metrics. The cost holds the
 recall@100 of chunks against exact_search.py and the median and 95th percentile of the time
 of a query, measured after 100 queries warm the cache. A build adds its time, the size of
@@ -19,7 +21,8 @@ all its settings have metrics, so a stopped run continues with the build it did 
 Usage, from the root of the repository:
     uv run python experiments/08-index-scale/measure.py hnsw [--m 16] [--ef-construction 64]
     uv run python experiments/08-index-scale/measure.py binary
-    uv run python experiments/08-index-scale/measure.py theses
+    uv run python experiments/08-index-scale/measure.py theses-mean
+    uv run python experiments/08-index-scale/measure.py theses-text
     uv run python experiments/08-index-scale/measure.py exact-db
 """
 
@@ -32,13 +35,14 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, LiteralString
 
 import numpy as np
 from common import (
     DEPTH,
+    DIMENSION,
     EVAL_VERSION,
     REPO_ROOT,
     as_halfvec_text,
@@ -86,6 +90,13 @@ THESES_SEARCH: LiteralString = (
     "SELECT chunk_id, thesis_id, 1 - (vector <=> %(q)s::halfvec) AS score FROM entries"
     " WHERE thesis_id IN ("
     "  SELECT thesis_id FROM thesis_means ORDER BY vector <=> %(q)s::halfvec LIMIT %(theses)s)"
+    " ORDER BY score DESC, chunk_id LIMIT %(depth)s"
+)
+THESIS_TEXTS_SEARCH: LiteralString = (
+    "SELECT chunk_id, thesis_id, 1 - (vector <=> %(q)s::halfvec) AS score FROM entries"
+    " WHERE thesis_id IN ("
+    "  SELECT thesis_id FROM thesis_texts GROUP BY thesis_id"
+    "  ORDER BY min(vector <=> %(q)s::halfvec), thesis_id LIMIT %(theses)s)"
     " ORDER BY score DESC, chunk_id LIMIT %(depth)s"
 )
 EXACT_SEARCH: LiteralString = (
@@ -144,13 +155,20 @@ def read_memory() -> int:
     return int(values["anon"]) + int(values["shmem"])
 
 
-def build(bench: Connection[TupleRow], statement: sql.SQL | sql.Composed, relation: str) -> Build:
-    """Run `statement`, which creates `relation`, and return what it cost."""
+def build(
+    bench: Connection[TupleRow],
+    create: sql.SQL | sql.Composed | Callable[[], None],
+    relation: str,
+) -> Build:
+    """Run `create`, a statement or a function that creates `relation`, and return the cost."""
     for setting in BUILD_SETTINGS:
         bench.execute(setting)
     with MemorySampler() as memory:
         started = time.monotonic()
-        bench.execute(statement)
+        if callable(create):
+            create()
+        else:
+            bench.execute(create)
         seconds = time.monotonic() - started
     row = bench.execute("SELECT pg_total_relation_size(%s)", (relation,)).fetchone()
     assert row is not None
@@ -240,8 +258,12 @@ def record(
     seconds: Sequence[float],
     strategy: Mapping[str, Any],
     built: Build | None,
+    extra: Mapping[str, Any] | None = None,
 ) -> None:
-    """Write the run and the results file of one setting, and let eval/score.py score it."""
+    """Write the run and the results file of one setting, and let eval/score.py score it.
+
+    `extra` adds costs that the build does not measure.
+    """
     exact = np.load(find_data_folder() / "exact.npz")
     query_ids = [str(query_id) for query_id in exact["query_ids"]]
     # Each access to an array of the file reads it from the archive again.
@@ -266,6 +288,8 @@ def record(
             "memory_before_bytes": built.memory_before_bytes,
             "memory_peak_bytes": built.memory_peak_bytes,
         }
+    if extra is not None:
+        cost |= extra
     path = write_results(setup, description, write_run(setup, rankings), strategy, cost)
     score = REPO_ROOT / "eval" / "score.py"
     subprocess.run(
@@ -336,7 +360,7 @@ def measure_binary(bench: Connection[TupleRow]) -> None:
     drop_index(bench)
 
 
-def measure_theses(bench: Connection[TupleRow]) -> None:
+def measure_theses_mean(bench: Connection[TupleRow]) -> None:
     setups = {count: f"theses-mean-n{count}" for count in THESES}
     if all(is_measured(setup) for setup in setups.values()):
         return
@@ -350,13 +374,68 @@ def measure_theses(bench: Connection[TupleRow]) -> None:
     )
     built = build(bench, statement, "thesis_means")
     bench.execute("ANALYZE thesis_means")
+    search_theses(bench, queries, setups, THESES_SEARCH, "the mean of their chunks", built)
+
+
+def measure_theses_text(bench: Connection[TupleRow]) -> None:
+    setups = {count: f"theses-text-n{count}" for count in THESES}
+    if all(is_measured(setup) for setup in setups.values()):
+        return
+    queries = load_queries()
+    drop_index(bench)
+    texts = np.load(find_data_folder() / "thesis_texts.npz")
+    rows = [
+        (str(thesis_id), str(language), as_halfvec_text(vector))
+        for thesis_id, language, vector in zip(
+            texts["thesis_ids"],
+            texts["languages"],
+            texts["vectors"].astype(np.float32),
+            strict=True,
+        )
+    ]
+    # Most of the cost of these vectors is their embedding, which the database does not see.
+    embedding = {"embedding_seconds": round(float(texts["seconds"]), 1), "texts": len(rows)}
+    built = build(bench, lambda: copy_thesis_texts(bench, rows), "thesis_texts")
+    bench.execute("ANALYZE thesis_texts")
+    kind = "the vectors of their title and abstract"
+    search_theses(bench, queries, setups, THESIS_TEXTS_SEARCH, kind, built, embedding)
+
+
+def copy_thesis_texts(bench: Connection[TupleRow], rows: Sequence[tuple[str, str, str]]) -> None:
+    """Create the table thesis_texts from rows of a thesis id, a language and a vector as text."""
+    bench.execute("DROP TABLE IF EXISTS thesis_texts")
+    with bench.transaction():
+        bench.execute(
+            sql.SQL(
+                "CREATE TABLE thesis_texts (thesis_id text NOT NULL, language text NOT NULL,"
+                " vector halfvec({}) NOT NULL)"
+            ).format(sql.Literal(DIMENSION))
+        )
+        with (
+            bench.cursor() as cursor,
+            cursor.copy("COPY thesis_texts (thesis_id, language, vector) FROM STDIN") as copy,
+        ):
+            for row in rows:
+                copy.write_row(row)
+
+
+def search_theses(
+    bench: Connection[TupleRow],
+    queries: NDArray[np.float32],
+    setups: Mapping[int, str],
+    statement: LiteralString,
+    kind: str,
+    built: Build,
+    extra: Mapping[str, Any] | None = None,
+) -> None:
+    """Measure the search through the nearest theses by `kind` for each count of theses."""
     for count, setup in setups.items():
         found, seconds = search_all(
-            bench, queries, THESES_SEARCH, {"theses": count}, {}, "entries_version"
+            bench, queries, statement, {"theses": count}, {}, "entries_version"
         )
-        strategy = {"index": "theses by the mean of their chunks, exact", "theses": count}
-        description = f"The {count} nearest theses by the mean vector, then their chunks."
-        record(setup, description, found, seconds, strategy, built)
+        strategy = {"index": f"theses by {kind}, exact", "theses": count}
+        description = f"The {count} nearest theses by {kind}, then their chunks."
+        record(setup, description, found, seconds, strategy, built, extra)
 
 
 def measure_exact_db(bench: Connection[TupleRow]) -> None:
@@ -377,7 +456,9 @@ def measure_exact_db(bench: Connection[TupleRow]) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Measure the indexes under test on v1.")
-    parser.add_argument("variant", choices=["hnsw", "binary", "theses", "exact-db"])
+    parser.add_argument(
+        "variant", choices=["hnsw", "binary", "theses-mean", "theses-text", "exact-db"]
+    )
     parser.add_argument("--m", type=int, choices=HNSW_M)
     parser.add_argument("--ef-construction", type=int, choices=HNSW_EF_CONSTRUCTION)
     args = parser.parse_args()
@@ -393,8 +474,10 @@ def main() -> None:
                     measure_hnsw(bench, m, ef_construction)
         elif args.variant == "binary":
             measure_binary(bench)
-        elif args.variant == "theses":
-            measure_theses(bench)
+        elif args.variant == "theses-mean":
+            measure_theses_mean(bench)
+        elif args.variant == "theses-text":
+            measure_theses_text(bench)
         else:
             measure_exact_db(bench)
 
