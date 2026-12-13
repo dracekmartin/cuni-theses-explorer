@@ -32,7 +32,7 @@ from explorer.search.visibility import build_access_lookup
 from explorer.testing.corpus import CORPUS_INDEX, SyntheticCorpus
 from explorer.testing.database import TEST_PASSWORD, create_template, drop_database, unique_name
 from explorer_eval.runs import EvalQuery, RunFiles, evaluate_setup
-from explorer_eval.verdicts import SETUPS
+from explorer_eval.verdicts import list_setup_files
 
 # Relative to the root of the repository.
 GOLDEN = Path("apps/explorer-eval/golden")
@@ -182,7 +182,7 @@ def refresh_golden_runs(root: Path) -> tuple[str, ...]:
             two files.
         Unavailable: test-db does not run.
     """
-    setups = {path.stem: path for path in sorted((root / SETUPS).glob("*.toml"))}
+    setups = {path.stem: path for path in list_setup_files(root)}
     name = unique_name("golden")
     database = create_template(name)
     try:

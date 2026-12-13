@@ -113,7 +113,7 @@ def new_root(tmp_path: Path) -> RootFactory:
         root = tmp_path / name
         version = root / "eval" / "v1"
         version.mkdir(parents=True)
-        for script in ("compare.py", "compare_runs.py", "metrics.py", "score.py"):
+        for script in ("compare_runs.py", "metrics.py", "score.py"):
             shutil.copy(REPOSITORY / "eval" / script, root / "eval" / script)
         lines = [json.dumps(query, ensure_ascii=False) for query in _QUERIES]
         (version / "queries.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")

@@ -34,6 +34,11 @@ jobs:
       - name: The checks of tools/check.py
         run: uv run --no-sync python tools/check.py
 
+      # The regression runs outside CI, over the index builds on the notebook or the cluster.
+      # Here only its verdicts are checked against the files of the setups.
+      - name: Every setup has a passed regression that matches its files
+        run: uv run --no-sync explorer-eval setups check
+
   core-without-torch:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

@@ -13,7 +13,7 @@ from typer.testing import CliRunner
 from explorer.models.reference import ReferenceOutput, ReferenceOutputs
 from explorer.search.platform import PlatformWrapper
 from explorer_eval.cli import create_app
-from explorer_eval.comparison import score_results
+from explorer_eval.comparison import CRITERIA, score_results
 from explorer_eval.verdicts import (
     BuildEncoder,
     Verdict,
@@ -97,7 +97,8 @@ def test_regression_writes_a_passed_verdict_that_the_check_accepts(
     assert verdict.encoders == find_build_encoders(platform.setup)
     assert verdict.baseline == "results/baseline.json"
     assert verdict.candidate == f"results/v1/{_SETUP}.json"
-    assert len(verdict.criteria) == 5
+    assert tuple(criterion.name for criterion in verdict.criteria) == CRITERIA
+    assert [criterion.interval for criterion in verdict.criteria[2:4]] == [(0.0, 0.0)] * 2
     result = CliRunner().invoke(app, ["setups", "check"])
     assert result.exit_code == 0, result.output
 
@@ -225,8 +226,32 @@ def test_verdict_that_cannot_be_read_is_a_problem(new_root: Callable[[str], Path
     root = _repository(new_root)
     # A folder under the name of a verdict file, which no read of a file opens.
     build_verdict_path(root, "broken").mkdir()
-    (problem,) = check_verdicts(root)
+    (_, problem) = check_verdicts(root)
     assert problem.startswith("config/setups/broken.verdict.json: cannot read")
+
+
+def test_setup_without_a_verdict_fails_the_check_with_the_command_of_the_regression(
+    platform: PlatformWrapper, new_root: Callable[[str], Path]
+) -> None:
+    root = _repository(new_root)
+    result = CliRunner().invoke(create_app(_opener(platform), root), ["setups", "check"])
+    assert result.exit_code == 1
+    assert f"config/setups/{_SETUP}.toml: no verdict" in result.output
+    assert f"explorer-eval setups regression --setup {_SETUP} " in result.output
+
+
+def test_verdict_of_other_criteria_fails_the_check(
+    platform: PlatformWrapper, new_root: Callable[[str], Path]
+) -> None:
+    root = _repository(new_root)
+    _write_baseline(root, platform)
+    assert CliRunner().invoke(create_app(_opener(platform), root), _REGRESSION).exit_code == 0
+    path = build_verdict_path(root, _SETUP)
+    content = json.loads(path.read_text(encoding="utf-8"))
+    content["criteria"][2]["name"] = "mrr@10 p-value"
+    path.write_text(json.dumps(content), encoding="utf-8")
+    (problem,) = check_verdicts(root)
+    assert "criteria that the regression no longer uses" in problem
 
 
 _VECTORS = st.lists(

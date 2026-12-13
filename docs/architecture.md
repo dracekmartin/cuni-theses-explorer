@@ -1072,11 +1072,15 @@ not answer with 75.
 
 The command `explorer-eval compare` compares the runs of two results files that
 `eval/score.py` scored for one version. It passes when the means of MRR@10 and of nDCG@10
-differ by at most 0.01, the paired randomization tests of `eval/compare_runs.py` test at
-least one query each and find no significant difference, and the mean rank-biased overlap
-of the two rankings of a query is at least 0.9. It exits with 1 when a criterion fails.
-Two builds of one index spec are interchangeable when their runs pass, and these are also
-the criteria of the regression of a setup against experiment 05.
+differ by at most 0.01, the 90% intervals of the mean difference of MRR@10 over the
+known-item queries and of nDCG@10 over the judged topics lie within ±0.01, and the mean
+rank-biased overlap of the two rankings of a query is at least 0.9. `eval/compare_runs.py`
+gives the differences per query. `explorer_eval.comparison` draws 10,000 samples of them
+with replacement, from a fixed seed, and takes the 5th and the 95th percentile of the
+sample means (decision
+[0029](decisions/0029-equivalence-test-in-the-regression-of-setups.md)). It exits with
+1 when a criterion fails. Two builds of one index spec are interchangeable when their runs
+pass, and these are also the criteria of the regression of a setup against experiment 05.
 
 `explorer-eval setups regression --setup <setup> --eval-version <version> --baseline
 <results file>` runs a setup, lets `eval/score.py` score the run, compares it with the
@@ -1087,10 +1091,13 @@ name with its parameters and by 16 hexadecimal digits of SHA-256 over the refere
 in the manifest of the build. The registered name of the encoder pins the model and its
 revision. The digest also changes when another library or device gives the reference texts
 other vectors, which the name does not show, so a build whose vectors another GPU computed,
-such as one from the cluster, gets a digest of its own. `explorer-eval setups check` computes the fingerprint again without
-a database, from the files and the encoders in the verdict. It fails when a verdict failed,
-names another setup than its file or no longer matches, and it cannot see a new build with
-another model while the files stay the same.
+such as one from the cluster, gets a digest of its own. The verdict also records both
+bounds of each interval. `explorer-eval setups check` computes the fingerprint again
+without a database, from the files and the encoders in the verdict. It fails when a setup
+of `config/setups/` has no verdict, and when a verdict failed, names another setup than its
+file, holds other criteria than the current ones or no longer matches. It cannot see a new
+build with another model while the files stay the same. The job `quality` of CI runs it
+after `tools/check.py`.
 
 `explorer_eval.golden` keeps the golden runs of
 [0021](decisions/0021-models-live-services-and-regression-in-ci.md) in

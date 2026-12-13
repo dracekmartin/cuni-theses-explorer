@@ -1,4 +1,4 @@
-"""Verdicts of the regression of setups, one JSON file next to each setup file that has one.
+"""Verdicts of the regression of setups, one JSON file next to each setup file.
 
 A regression runs a setup on a version of the evaluation set and compares its run with the
 run of a baseline, such as the setup of experiment 05 that the setup was rewritten from, by
@@ -9,7 +9,8 @@ that it gave the reference texts in the manifest of the build. A model of anothe
 or another library gives other vectors and so another digest. The ids and revisions of
 index builds stay out of the fingerprint, so a check without a database computes it again
 from the files and the encoders that the verdict records. A setup file or an index spec
-changed after the regression then no longer matches the verdict.
+changed after the regression then no longer matches the verdict, and a setup without
+a verdict fails the check too.
 """
 
 import hashlib
@@ -23,7 +24,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from explorer.domain import ConfigurationError
 from explorer.models.reference import ReferenceOutputs
 from explorer.search.setups import LoadedSetup
-from explorer_eval.comparison import Comparison
+from explorer_eval.comparison import CRITERIA, Comparison
 
 # Relative to the root of the repository.
 SETUPS = Path("config/setups")
@@ -51,6 +52,7 @@ class CriterionRecord(BaseModel):
     value: float | None
     passed: bool
     queries: int | None
+    interval: tuple[float, float] | None = None
 
 
 class Verdict(BaseModel):
@@ -148,6 +150,7 @@ def write_verdict(
                 value=criterion.value,
                 passed=criterion.passed,
                 queries=criterion.queries,
+                interval=criterion.interval,
             )
             for criterion in comparison.criteria
         ),
@@ -164,21 +167,33 @@ def write_verdict(
     return verdict
 
 
+def list_setup_files(root: Path) -> tuple[Path, ...]:
+    """Return the setup files in `config/setups/`, sorted by name."""
+    return tuple(sorted((root / SETUPS).glob("*.toml")))
+
+
 def list_verdict_files(root: Path) -> tuple[Path, ...]:
     """Return the verdict files in `config/setups/`, sorted by name."""
     return tuple(sorted((root / SETUPS).glob("*.verdict.json")))
 
 
 def check_verdicts(root: Path) -> tuple[str, ...]:
-    """Return one problem for each verdict that cannot be read, failed or no longer matches.
+    """Return one problem for each setup without a verdict and each verdict that does not pass.
 
-    A verdict no longer matches when its setup file or the file of an index spec changed,
-    or when it names another setup than its file, as a copy of the verdict of another setup
-    would. The encoders count as the verdict recorded them, because only the manifests of the
-    builds in the database know them. Each problem names the verdict file and the command
-    that runs the regression again. Setups without a verdict file are not checked.
+    The setups without a verdict come first. A verdict does not pass when it cannot be read,
+    failed, holds other criteria than `CRITERIA`, or no longer matches. It no longer matches
+    when its setup file or the file of an index spec changed, or when it names another setup
+    than its file, as a copy of the verdict of another setup would. The encoders count as
+    the verdict recorded them, because only the manifests of the builds in the database know
+    them. Each problem names the file and the command that runs the regression again.
     """
-    problems: list[str] = []
+    judged = {path.name.removesuffix(".verdict.json") for path in list_verdict_files(root)}
+    problems = [
+        f"{(SETUPS / path.name).as_posix()}: no verdict, run explorer-eval setups regression"
+        f" --setup {path.stem} --eval-version <version> --baseline <results file>"
+        for path in list_setup_files(root)
+        if path.stem not in judged
+    ]
     for path in list_verdict_files(root):
         name = (SETUPS / path.name).as_posix()
         setup = path.name.removesuffix(".verdict.json")
@@ -199,6 +214,9 @@ def check_verdicts(root: Path) -> tuple[str, ...]:
         )
         if verdict.setup != setup:
             problems.append(f"{name}: the verdict of {verdict.setup}, run {command}")
+            continue
+        if tuple(criterion.name for criterion in verdict.criteria) != CRITERIA:
+            problems.append(f"{name}: criteria that the regression no longer uses, run {command}")
             continue
         try:
             fingerprint = compute_verdict_fingerprint(root, setup, verdict.encoders)

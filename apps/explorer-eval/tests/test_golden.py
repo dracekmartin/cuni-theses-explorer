@@ -19,7 +19,7 @@ from explorer_eval.golden import (
     find_refusal,
     read_golden_run,
 )
-from explorer_eval.verdicts import SETUPS
+from explorer_eval.verdicts import SETUPS, list_setup_files
 
 _REPOSITORY = Path(__file__).parents[3]
 _REFRESH = "explorer-eval golden refresh"
@@ -36,8 +36,8 @@ _SWAPPED = (
 _STEPS = ("aggregate.best.v1", "source.dense.v1")
 
 
-def _setups() -> list[Path]:
-    return sorted((_REPOSITORY / SETUPS).glob("*.toml"))
+def _setups() -> tuple[Path, ...]:
+    return list_setup_files(_REPOSITORY)
 
 
 @pytest.mark.db

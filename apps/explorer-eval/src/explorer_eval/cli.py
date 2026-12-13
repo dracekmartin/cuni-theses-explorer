@@ -151,7 +151,7 @@ def create_app(open_setup: PlatformOpener, root: Path) -> typer.Typer:
 
     @setups_app.command("check")
     def check() -> None:
-        """Check that each verdict passed and still matches its setup file and index specs.
+        """Check that each setup has a verdict that passed and still matches its files.
 
         Exits with 1 when one does not and prints the command that runs its regression again.
         """
@@ -220,6 +220,9 @@ def _relative_to_root(root: Path, path: Path) -> Path:
 def _echo_criteria(comparison: Comparison) -> None:
     for criterion in comparison.criteria:
         value = "none" if criterion.value is None else f"{criterion.value:.6g}"
+        if criterion.interval is not None:
+            low, high = criterion.interval
+            value += f" (from {low:.6g} to {high:.6g})"
         queries = "" if criterion.queries is None else f" over {criterion.queries} queries"
         verdict = "pass" if criterion.passed else "FAIL"
         typer.echo(f"{criterion.name}: {value}{queries} {verdict}")

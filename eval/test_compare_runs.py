@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 import pytest
@@ -39,22 +40,30 @@ def best_second() -> dict[str, list[str]]:
 
 def test_identical_runs_do_not_differ() -> None:
     result = compare(QUERIES, QRELS, best_first(), best_first())
-    assert result["mrr@10"] == {"p": 1.0, "significant": False, "queries": KNOWN}
+    assert result["mrr@10"] == {"differences": [0.0] * KNOWN}
     # The topic without judgments is not scored.
-    assert result["ndcg@10"] == {"p": 1.0, "significant": False, "queries": TOPICS}
+    assert result["ndcg@10"] == {"differences": [0.0] * TOPICS}
     assert result["rbo"] == {"mean": 1.0, "queries": KNOWN + TOPICS}
 
 
-def test_run_better_on_every_query_differs_significantly() -> None:
+def test_differences_are_the_run_minus_the_baseline() -> None:
     result = compare(QUERIES, QRELS, best_second(), best_first())
-    # Differences of one sign: 2 of the 4,096 sign patterns of 12 queries are as extreme,
-    # and 2 of the 256 patterns of 8 topics.
-    assert result["mrr@10"]["p"] < 0.01
-    assert result["mrr@10"]["significant"]
-    assert result["ndcg@10"]["p"] < 0.05
+    # The target moves from rank 2 to rank 1: 1 - 1/2.
+    assert result["mrr@10"]["differences"] == [0.5] * KNOWN
+    # The relevant thesis of grade 2 moves from rank 2 to rank 1, so nDCG@10 goes from
+    # 2 / log2(3) / 2 to 1.
+    assert result["ndcg@10"]["differences"] == pytest.approx([1 - 1 / math.log2(3)] * TOPICS)
     # The same two theses in the other order. At depth 2 both are shared, so the overlap is
     # 1 * 0.9^2, plus (1 - 0.9) / 0.9 times the sum 0 / 1 * 0.9 + 2 / 2 * 0.9^2.
     assert result["rbo"]["mean"] == pytest.approx(0.81 + 0.1 / 0.9 * 0.81)
+
+
+def test_query_missing_from_the_run_counts_as_0() -> None:
+    run = best_first()
+    del run["ki-0003-title-cs"]
+    differences = compare(QUERIES, QRELS, best_first(), run)["mrr@10"]["differences"]
+    assert differences[2] == -1.0
+    assert differences.count(0.0) == KNOWN - 1
 
 
 def test_query_without_results_in_one_run_is_left_out_of_rbo() -> None:

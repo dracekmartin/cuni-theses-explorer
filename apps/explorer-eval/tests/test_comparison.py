@@ -5,13 +5,15 @@ from pathlib import Path
 
 import pytest
 import typer
+from hypothesis import given
+from hypothesis import strategies as st
 from typer.testing import CliRunner
 
 from explorer.domain import ConfigurationError, Unavailable
 from explorer.search.platform import PlatformWrapper
 from explorer_eval import comparison
 from explorer_eval.cli import create_app
-from explorer_eval.comparison import compare_results
+from explorer_eval.comparison import CRITERIA, bootstrap_interval, compare_results
 
 # The queries of the evaluation set in the fixture new_root.
 _RANKINGS = {
@@ -56,13 +58,8 @@ def test_runs_that_rank_alike_pass_every_criterion(new_root: Callable[[str], Pat
     root = new_root("repository")
     baseline, candidate = _write_results(root, "baseline"), _write_results(root, "candidate")
     comparison = compare_results(root, "v1", baseline, candidate)
-    assert [criterion.name for criterion in comparison.criteria] == [
-        "mrr@10 difference",
-        "ndcg@10 difference",
-        "mrr@10 p-value",
-        "ndcg@10 p-value",
-        "mean rbo",
-    ]
+    assert tuple(criterion.name for criterion in comparison.criteria) == CRITERIA
+    assert [criterion.interval for criterion in comparison.criteria[2:4]] == [(0.0, 0.0)] * 2
     assert comparison.passed
 
 
@@ -173,8 +170,21 @@ def test_compare_prints_the_criteria_and_exits_with_1_when_one_fails(
     arguments = ["compare", str(baseline), str(candidate), "--eval-version", "v1"]
     result = CliRunner().invoke(app, arguments)
     assert result.exit_code == code, result.output
+    assert "mrr@10 interval: " in result.output
+    assert " over 3 queries " in result.output
     assert "mean rbo:" in result.output
     assert verdict in result.output
+
+
+def test_compare_prints_both_bounds_of_an_interval(new_root: Callable[[str], Path]) -> None:
+    root = new_root("repository")
+    baseline, candidate = _write_results(root, "baseline"), _write_results(root, "candidate")
+    _replace_compare_runs(root, _output(mrr=[0.004, 0.004], ndcg=[-0.002]))
+    app = create_app(_no_platform, root)
+    arguments = ["compare", str(baseline), str(candidate), "--eval-version", "v1"]
+    result = CliRunner().invoke(app, arguments)
+    assert "mrr@10 interval: 0.004 (from 0.004 to 0.004) over 2 queries pass" in result.output
+    assert "ndcg@10 interval: 0.002 (from -0.002 to -0.002) over 1 queries pass" in result.output
 
 
 def _replace_compare_runs(root: Path, output: object) -> None:
@@ -182,30 +192,89 @@ def _replace_compare_runs(root: Path, output: object) -> None:
     (root / "eval" / "compare_runs.py").write_text(script, encoding="utf-8")
 
 
-def _tests(p: float, *, significant: bool, queries: int) -> dict[str, object]:
-    return {"p": p, "significant": significant, "queries": queries}
+def _output(mrr: list[float], ndcg: list[float]) -> dict[str, object]:
+    """Return an output of eval/compare_runs.py with these differences and the overlap 1."""
+    return {
+        "mrr@10": {"differences": mrr},
+        "ndcg@10": {"differences": ndcg},
+        "rbo": {"mean": 1.0, "queries": 4},
+    }
 
 
-@pytest.mark.parametrize(
-    "mrr",
-    [
-        _tests(0.01, significant=True, queries=3),
-        _tests(1.0, significant=False, queries=0),
-    ],
-    ids=["significant difference", "no query"],
-)
-def test_randomization_test_fails_on_a_significant_difference_or_without_queries(
-    new_root: Callable[[str], Path], mrr: dict[str, object]
+def test_interval_beyond_the_limit_fails_although_the_mean_lies_within(
+    new_root: Callable[[str], Path],
 ) -> None:
     root = new_root("repository")
     baseline, candidate = _write_results(root, "baseline"), _write_results(root, "candidate")
-    ndcg = _tests(0.5, significant=False, queries=1)
-    _replace_compare_runs(
-        root, {"mrr@10": mrr, "ndcg@10": ndcg, "rbo": {"mean": 1.0, "queries": 4}}
-    )
+    # One target of 200 lost from rank 1, so the mean is -0.005. About 8 % of the draws of
+    # 200 hold the lost target three times or more, so the 5th percentile is -3 / 200.
+    _replace_compare_runs(root, _output(mrr=[-1.0] + [0.0] * 199, ndcg=[0.0]))
     criteria = compare_results(root, "v1", baseline, candidate).criteria
     assert [criterion.passed for criterion in criteria] == [True, True, False, True, True]
-    assert criteria[2].queries == mrr["queries"]
+    assert criteria[2].interval == (-0.015, 0.0)
+    assert (criteria[2].value, criteria[2].queries) == (0.015, 200)
+
+
+def test_interval_with_a_bound_of_exactly_the_limit_passes(
+    new_root: Callable[[str], Path],
+) -> None:
+    root = new_root("repository")
+    baseline, candidate = _write_results(root, "baseline"), _write_results(root, "candidate")
+    _replace_compare_runs(root, _output(mrr=[0.01] * 3, ndcg=[-0.01]))
+    criteria = compare_results(root, "v1", baseline, candidate).criteria
+    assert [criterion.interval for criterion in criteria[2:4]] == [(0.01, 0.01), (-0.01, -0.01)]
+    assert all(criterion.passed for criterion in criteria)
+
+
+def test_interval_without_a_query_fails(new_root: Callable[[str], Path]) -> None:
+    root = new_root("repository")
+    baseline, candidate = _write_results(root, "baseline"), _write_results(root, "candidate")
+    _replace_compare_runs(root, _output(mrr=[0.0] * 3, ndcg=[]))
+    ndcg = compare_results(root, "v1", baseline, candidate).criteria[3]
+    assert (ndcg.value, ndcg.passed, ndcg.queries, ndcg.interval) == (None, False, 0, None)
+
+
+def test_bootstrap_of_two_differences_reaches_both_of_them() -> None:
+    # A draw of two holds both values in half of the draws, so the mean is 0 in a quarter
+    # of them and 1 in another quarter.
+    assert bootstrap_interval([0.0, 1.0]) == (0.0, 1.0)
+
+
+def test_bootstrap_without_a_difference_is_refused() -> None:
+    with pytest.raises(ValueError, match="at least one difference"):
+        bootstrap_interval([])
+
+
+_DIFFERENCES = st.lists(
+    st.floats(min_value=-1, max_value=1, allow_nan=False), min_size=1, max_size=30
+)
+
+
+@given(_DIFFERENCES)
+def test_bootstrap_interval_lies_between_the_smallest_and_the_largest_difference(
+    differences: list[float],
+) -> None:
+    low, high = bootstrap_interval(differences, resamples=200)
+    assert min(differences) - 1e-12 <= low <= high <= max(differences) + 1e-12
+
+
+@given(_DIFFERENCES, st.floats(min_value=-1, max_value=1, allow_nan=False))
+def test_bootstrap_interval_moves_with_the_differences(
+    differences: list[float], shift: float
+) -> None:
+    low, high = bootstrap_interval(differences, resamples=200)
+    moved = bootstrap_interval([value + shift for value in differences], resamples=200)
+    assert moved == pytest.approx((low + shift, high + shift), abs=1e-9)
+
+
+@given(_DIFFERENCES)
+def test_bootstrap_interval_of_negated_differences_is_the_negated_interval(
+    differences: list[float],
+) -> None:
+    low, high = bootstrap_interval(differences, resamples=200)
+    negated = bootstrap_interval([-value for value in differences], resamples=200)
+    assert negated == pytest.approx((-high, -low), abs=1e-9)
+    assert bootstrap_interval(differences, resamples=200) == (low, high)
 
 
 def test_comparison_that_does_not_finish_in_time_is_unavailable(
