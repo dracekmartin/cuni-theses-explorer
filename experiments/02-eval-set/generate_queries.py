@@ -37,6 +37,7 @@ from typing import Any
 from common import (
     CORPUS_META_PATH,
     DATA_DIR,
+    DATA_ROOT,
     EVAL_DIR,
     REPO_ROOT,
     TEXTS_DIR,
@@ -54,7 +55,7 @@ LLM_DIR = DATA_DIR / "llm"
 TARGETS = 80
 LANGUAGE_QUOTAS = {"cs": 40, "en": 30, "sk": 10}
 FACULTY_CAP = 20
-V0_DIR = REPO_ROOT / "data" / "eval-v0"
+V0_DIR = DATA_ROOT / "eval-v0"
 V1_NEW_TARGETS = 120
 V1_NEW_QUOTAS = {"cs": 60, "en": 45, "sk": 15}
 # With all 17 faculties in v1, a cap of 20 would not spread the targets at all.

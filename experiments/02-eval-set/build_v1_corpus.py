@@ -31,6 +31,7 @@ from typing import Any
 from common import (
     CORPUS_META_PATH,
     DATA_DIR,
+    DATA_ROOT,
     EVAL_DIR,
     HARVEST_DIR,
     REPO_ROOT,
@@ -43,8 +44,8 @@ from common import (
 )
 
 V0_CORPUS = REPO_ROOT / "eval" / "v0" / "corpus.txt"
-V0_TEXTS_DIR = REPO_ROOT / "data" / "eval-v0" / "texts"
-V0_META_PATH = REPO_ROOT / "data" / "eval-v0" / "corpus.jsonl"
+V0_TEXTS_DIR = DATA_ROOT / "eval-v0" / "texts"
+V0_META_PATH = DATA_ROOT / "eval-v0" / "corpus.jsonl"
 NEW_THESES = 4400
 PER_DEPARTMENT = 40
 MIN_DEPARTMENTS_PER_FACULTY = 2

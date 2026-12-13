@@ -34,10 +34,18 @@ from dataclasses import dataclass
 from typing import Any
 
 import simplemma
-from common import DATA_DIR, REPO_ROOT, Thesis, read_theses, require_version, utf8_stdout
+from common import (
+    DATA_DIR,
+    DATA_ROOT,
+    Thesis,
+    read_theses,
+    require_version,
+    shown,
+    utf8_stdout,
+)
 
-V1_META_PATH = REPO_ROOT / "data" / "eval-v1" / "corpus.jsonl"
-V1_TEXTS_DIR = REPO_ROOT / "data" / "eval-v1" / "texts"
+V1_META_PATH = DATA_ROOT / "eval-v1" / "corpus.jsonl"
+V1_TEXTS_DIR = DATA_ROOT / "eval-v1" / "texts"
 OUTPUT_PATH = DATA_DIR / "abstracts.jsonl"
 SAMPLE_PATH = DATA_DIR / "abstracts-sample.md"
 # The front matter: the first 30,000 characters, or the first fifth of a long text.
@@ -579,7 +587,7 @@ def main() -> None:
     partial.replace(OUTPUT_PATH)
     write_sample(records, {thesis.handle: thesis for thesis in theses}, args.sample)
     print_summary(records, events)
-    print(f"read {SAMPLE_PATH.relative_to(REPO_ROOT)}")
+    print(f"read {shown(SAMPLE_PATH)}")
 
 
 if __name__ == "__main__":

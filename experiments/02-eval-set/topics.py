@@ -62,11 +62,12 @@ from build_v2_corpus import PARTS, check_parts, read_groups
 from common import (
     CORPUS_META_PATH,
     DATA_DIR,
+    DATA_ROOT,
     EVAL_DIR,
-    REPO_ROOT,
     VERSION,
     Thesis,
     read_theses,
+    shown,
     utf8_stdout,
 )
 from generate_queries import (
@@ -97,7 +98,7 @@ SETTINGS: dict[str, Any] = {
     },
 }[VERSION]
 TOPICS_PATH = HERE / str(SETTINGS["topics"])
-RUNS_DIR = REPO_ROOT / "data" / "runs" / str(SETTINGS["runs"])
+RUNS_DIR = DATA_ROOT / "runs" / str(SETTINGS["runs"])
 JUDGE_DIR = LLM_DIR / "judge"
 VALIDATION_PATH = DATA_DIR / "validation.md"
 SAMPLE_PATH = DATA_DIR / "validation.json"
@@ -367,7 +368,7 @@ def draw_sample(
 def sample(size: int, part: str = "") -> None:
     sample_path = named(SAMPLE_PATH, part)
     if sample_path.exists():
-        raise SystemExit(f"{sample_path.relative_to(REPO_ROOT)} exists, it may hold grades")
+        raise SystemExit(f"{shown(sample_path)} exists, it may hold grades")
     judged = judged_pairs(part)
     drawn = draw_sample(judged, size)
     items = [
@@ -405,13 +406,13 @@ def sample(size: int, part: str = "") -> None:
     write_page(items, created, part)
     counts = Counter(value for _, _, value in drawn)
     print(f"sample of {len(items)} pairs, LLM grades {dict(sorted(counts.items()))}")
-    print(f"open {named(PAGE_PATH, part).relative_to(REPO_ROOT)} in a browser")
+    print(f"open {shown(named(PAGE_PATH, part))} in a browser")
 
 
 def page(part: str = "") -> None:
     record = json.loads(named(SAMPLE_PATH, part).read_text(encoding="utf-8"))
     write_page(record["items"], record["created"], part)
-    page_path = named(PAGE_PATH, part).relative_to(REPO_ROOT)
+    page_path = shown(named(PAGE_PATH, part))
     print(f"{page_path} written again for the sample of {record['created']}")
 
 

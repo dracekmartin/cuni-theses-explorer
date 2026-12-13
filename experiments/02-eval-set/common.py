@@ -5,20 +5,53 @@ from __future__ import annotations
 import io
 import json
 import os
+import subprocess
 import sys
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def find_data_root() -> Path:
+    """The folder `data` next to the repository that git finds from this file: for a worktree
+    the main copy, and the folder of this copy when git finds none.
+
+    A worktree is removed once its branch is merged, and data written into it would go with
+    it.
+    """
+    try:
+        common = subprocess.run(
+            ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+            cwd=REPO_ROOT,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return REPO_ROOT / "data"
+    return Path(common).parent / "data"
+
+
+DATA_ROOT = find_data_root()
+
+
+def shown(path: Path) -> str:
+    """A path for a message, from the root of the main copy when it lies there, such as
+    data/eval-v3/targets.json, else the whole path."""
+    root = DATA_ROOT.parent
+    return path.relative_to(root).as_posix() if path.is_relative_to(root) else str(path)
+
+
 # Set for one command only (EVAL_VERSION=v1 python ...), so a later v0 command stays on v0.
 VERSION = os.environ.get("EVAL_VERSION", "v0")
 EVAL_DIR = REPO_ROOT / "eval" / VERSION
-DATA_DIR = REPO_ROOT / "data" / f"eval-{VERSION}"
+DATA_DIR = DATA_ROOT / f"eval-{VERSION}"
 CATALOG_DIR = DATA_DIR / "catalog"
 CORPUS_META_PATH = DATA_DIR / "corpus.jsonl"
 TEXTS_DIR = DATA_DIR / "texts"
-EXPERIMENT_01_DIR = REPO_ROOT / "data" / "01-mini-pipeline"
-HARVEST_DIR = REPO_ROOT / "data" / "04-full-harvest"
+EXPERIMENT_01_DIR = DATA_ROOT / "01-mini-pipeline"
+HARVEST_DIR = DATA_ROOT / "04-full-harvest"
 
 
 def require_version(version: str) -> None:

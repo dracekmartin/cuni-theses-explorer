@@ -28,6 +28,7 @@ from typing import Any
 from common import (
     CORPUS_META_PATH,
     DATA_DIR,
+    DATA_ROOT,
     EVAL_DIR,
     REPO_ROOT,
     TEXTS_DIR,
@@ -39,7 +40,7 @@ from common import (
 )
 
 V1_DIR = REPO_ROOT / "eval" / "v1"
-V1_DATA_DIR = REPO_ROOT / "data" / "eval-v1"
+V1_DATA_DIR = DATA_ROOT / "eval-v1"
 ABSTRACTS_PATH = DATA_DIR / "abstracts.jsonl"
 GROUPS_PATH = EVAL_DIR / "groups.txt"
 PARTS = ("dev", "test")
