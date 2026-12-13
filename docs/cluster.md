@@ -2,8 +2,9 @@
 
 Heavy batch jobs run on the cluster of the Faculty of Mathematics and Physics
 ([0005](decisions/0005-batch-jobs-on-the-faculty-cluster.md)). They run from a uv
-environment in `/work`, installed from the same `uv.lock` as the notebook. The job scripts
-lie in `apps/explorer-batch/slurm/`.
+environment in `/work`, installed from the same `uv.lock` as the computer of the
+maintainer, which runs Windows 11 and has no NVIDIA GPU. The job scripts lie in
+`apps/explorer-batch/slurm/`.
 
 ## Access and rules
 
@@ -35,8 +36,9 @@ The project keeps everything in `/work/<login>/explorer/`, and
 
 - `/home` has a quota of 10 GB and 0.5 million files. On 2026-12-01 the environment took
   6.6 GB, the model 4.3 GB and the cache of uv 1.4 GB, 56,000 files in all.
-- `/work` has no backup. Passages and vectors come from the catalog on the notebook, and
-  the rest from `uv.lock`, PyPI and Hugging Face, so every file there can be made again.
+- `/work` has no backup. Passages and vectors come from the catalog on the computer of the
+  maintainer, and the rest from `uv.lock`, PyPI and Hugging Face, so every file there can
+  be made again.
 - `/work/<login>` gets the permissions 700 in step 1 below. A new directory on `/work` is
   readable by every user of the cluster, and passages of theses lie there during a build.
 - `/work` is a Lustre file system shared by all users. A job must not flush or open and
@@ -69,7 +71,8 @@ earlier.
 
 ## Setting up the environment
 
-The commands run on the notebook, from the root of the repository.
+The commands run on the computer of the maintainer, in PowerShell or Git Bash, from the
+root of the repository.
 
 1. The permissions and the directories, on the login node:
 
@@ -79,9 +82,9 @@ The commands run on the notebook, from the root of the repository.
 
 2. The copy of the repository. Only the workspace goes to the cluster: the jobs need
    nothing else. `git archive` takes the committed state, so changes that are not
-   committed stay on the notebook. The environment installs the packages of the workspace
-   editable, so a job reads their code from `repo/`, and the copy is replaced only when
-   no job of the project runs:
+   committed stay on the computer of the maintainer. The environment installs the
+   packages of the workspace editable, so a job reads their code from `repo/`, and the
+   copy is replaced only when no job of the project runs:
 
    ```sh
    git archive --format=tar.gz -o explorer.tar.gz HEAD pyproject.toml uv.lock libs apps
@@ -123,10 +126,10 @@ differs, and a model that is already in the cache stays.
 
 ## Embedding the chunks of an index spec
 
-Each run has a folder of its own, on the notebook in `data/explorer/cluster/<run>/`. The
-export reads the database of the notebook and writes the chunks of the dense index spec of
-the deployment, in its scope, into `in/` of the run folder. It needs the password of the
-database in `EXPLORER_DATABASE_PASSWORD`:
+Each run has a folder of its own, on the computer of the maintainer in
+`data/explorer/cluster/<run>/`. The export reads the catalog of the deployment there and
+writes the chunks of the dense index spec of the deployment, in its scope, into `in/` of
+the run folder. It needs the password of the database in `EXPLORER_DATABASE_PASSWORD`:
 
 ```sh
 uv run explorer-batch --config config/deployment/dev.toml embed export data/explorer/cluster/<run>
@@ -184,20 +187,20 @@ ssh <login>@hpc.cuni.cz 'cd /work/<login>/explorer/repo && sbatch -A ksiprj --ar
   with the same number of parts, such as `--array=3` with `4`. Another number of parts
   gives other ranges, which may overlap the claims of tasks that still run.
 
-On 2026-12-01 the export of v1 took 3 minutes and wrote 963,758 chunks of 5,010 theses
-into 193 shards, 374 MB. The job embedded them on an L40S of `fuuk-13` in 46 minutes. The
-first shard was done after 4 minutes, because the job first starts Python, loads the model
-and checks it. Each further shard took 12.5 s. The job used 7.1 GB of memory and about one
-of its eight cores. The vectors in `out/` take 2.0 GB, and `scp` copied them to the
-notebook in 7 minutes.
+On 2026-12-01 the export of v1 ran on the notebook that the maintainer used then. It took
+3 minutes and wrote 963,758 chunks of 5,010 theses into 193 shards, 374 MB. The job
+embedded them on an L40S of `fuuk-13` in 46 minutes. The first shard was done after
+4 minutes, because the job first starts Python, loads the model and checks it. Each
+further shard took 12.5 s. The job used 7.1 GB of memory and about one of its eight cores.
+The vectors in `out/` take 2.0 GB, and `scp` copied them to the notebook in 7 minutes.
 
-When the job has ended, the vectors come back to the notebook:
+When the job has ended, the vectors come back to the computer of the maintainer:
 
 ```sh
 scp -r <login>@hpc.cuni.cz:/work/<login>/explorer/runs/<run>/out data/explorer/cluster/<run>/
 ```
 
-The index build on the notebook then takes the vectors instead of the model:
+The index build then takes the vectors instead of the model:
 
 ```sh
 uv run explorer-batch --config config/deployment/dev.toml index build --vectors data/explorer/cluster/<run>
@@ -212,13 +215,14 @@ the model, which give the reference texts other vectors.
 Theses that came or changed after the export have chunks that the export does not hold,
 and the model of the deployment embeds them in the same run. When there are such chunks,
 the command prints before the build how many there are and in how many versions, then
-loads the model. Without a GPU the embedding takes long, and a stopped run continues where
-it stopped. After a stopped run the count also includes the versions that it already added.
-The model has to give the reference texts the vectors of the job, otherwise the command
-exits with 78 before the build. The line at the end of the run and the record of the run
-give the number of chunks that the model embedded as `texts_embedded_by_the_model`. The
-manifest of the build names in `vectors_from` the jobs, nodes, GPUs, driver and torch of
-the last run with `--vectors` that added vectors.
+loads the model. The deployment runs the model on the CPU (`device = "cpu"` in
+`[models]`), so the embedding takes long, and a stopped run continues where it stopped.
+After a stopped run the count also includes the versions that it already added. The model
+has to give the reference texts the vectors of the job, otherwise the command exits with
+78 before the build. The line at the end of the run and the record of the run give the
+number of chunks that the model embedded as `texts_embedded_by_the_model`. The manifest of
+the build names in `vectors_from` the jobs, nodes, GPUs, driver and torch of the last run
+with `--vectors` that added vectors.
 
 Once the vectors are imported, `in/` on the cluster is deleted. `out/` stays as the source
 for another import.

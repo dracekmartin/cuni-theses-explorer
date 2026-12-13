@@ -17,7 +17,8 @@ set -euo pipefail
 cd "$SLURM_SUBMIT_DIR"
 . apps/explorer-batch/slurm/env.sh
 
-# The version of the notebook, within the range that pyproject.toml requires.
+# The version on the computer of the maintainer, within the range that pyproject.toml
+# requires.
 uv_version=0.13.7
 if [ "$(uv --version 2>/dev/null | cut -d' ' -f2)" != "$uv_version" ]; then
   curl -LsSf "https://astral.sh/uv/$uv_version/install.sh" | sh

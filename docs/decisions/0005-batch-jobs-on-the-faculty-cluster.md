@@ -27,12 +27,13 @@ the serving node.
 - The jobs run the same container images as the rest of the system, under Podman on the
   gpulab nodes or as an Apptainer image converted from them.
 - On the MFF cluster the jobs run from a uv environment in `/work` instead, installed from
-  the same `uv.lock` as the notebook ([cluster.md](../cluster.md)). A probe on 2026-11-29
-  ran such an environment on V100, A100 and L40S nodes, the old gpulab nodes included.
-  No container tool works on all of them: volta02 has no Apptainer, Podman fails in a job
-  there, and Charliecloud needs the libraries of the driver copied into the image after
-  every change of the driver. The lock pins the libraries of the notebook, and the vectors
-  of 2,000 passages had a cosine of at least 0.9998 with those of the notebook.
+  the same `uv.lock` as the computer of the maintainer ([cluster.md](../cluster.md)). A
+  probe on 2026-11-29 ran such an environment on V100, A100 and L40S nodes, the old gpulab
+  nodes included. No container tool works on all of them: volta02 has no Apptainer,
+  Podman fails in a job there, and Charliecloud needs the libraries of the driver copied
+  into the image after every change of the driver. The lock pinned the libraries of the
+  notebook that the maintainer used then, and the vectors of 2,000 passages had a cosine of
+  at least 0.9998 with those of the notebook.
 - The probe on 2026-11-29 found one SLURM cluster, `chimera`, with the login
   `hpc.cuni.cz`. The GPU nodes of the former gpulab belong to it, so the context above,
   with gpulab and Chimera as two clusters, no longer holds. Jobs run under the account
@@ -45,12 +46,12 @@ the serving node.
   source for a repeated import. A data directory is never copied, because it would replace
   the catalog and the caches of the serving node.
 - Vectors from the cluster are a finished input for the build of an index spec that the
-  deployment lists in `index_specs`. The notebook builds the same spec by embedding the
-  chunks with its own GPU. A build from the cluster has no index spec and no setup of its
-  own: search over the two builds passed the regression against each other
-  (Consequences), and a second spec would double every setup over it with its verdict and
-  golden run. A machine that builds an index from vectors of the cluster needs no GPU for
-  the model.
+  deployment lists in `index_specs`. Without them, `index build` embeds the chunks of the
+  same spec with the model of the deployment. A build from the cluster has no index spec
+  and no setup of its own: search over the two builds passed the regression against each
+  other (Consequences), and a second spec would double every setup over it with its
+  verdict and golden run. A machine that builds an index from vectors of the cluster needs
+  no GPU for the model.
 - Every job can be stopped and started again and continues where it stopped, because the
   cluster may preempt it.
 - Light batch work stays on the serving node as in 0002: synchronization with DSpace,
