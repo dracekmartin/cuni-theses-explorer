@@ -5,8 +5,8 @@ other and with the current DSpace search? The experiment builds the versions of 
 [eval/](../../eval/README.md): the pilot `v0`, `v1` and `v2`.
 
 v0 done 2026-09-24, v1 done 2026-10-13, the human check of layer 2 postponed, v2 in
-preparation. Corpus: 592 theses (v0), 5,029 (v1), 4,790 (v2). Builds on: experiments 01
-and 04. LLM: `gpt-oss-120b` on e-INFRA CZ.
+preparation, v3 planned. Corpus: 592 theses (v0), 5,029 (v1), 4,790 (v2). Builds on:
+experiments 01 and 04. LLM: `gpt-oss-120b` on e-INFRA CZ.
 
 | Query type | Queries | Written from | Tests |
 | --- | --- | --- | --- |
@@ -160,3 +160,74 @@ and the setups of experiment 05, then `topics.py sample` and, with the saved gra
 `topics.py judge --part dev` and `topics.py sample --part dev` with `EVAL_VERSION=v2`.
 Before a new setup is scored on the dev part, `topics.py judge --part dev --runs <run>`
 judges the theses of its top 10 that have no judgment yet.
+
+## Plan of v3
+
+Agreed on 2026-12-13. Version v3 measures search over the whole university. Its corpus is
+every thesis that the index of the whole university holds, one record per group of
+`groups.py`, with the last defended record as the representative. Of the 167,082 theses of
+experiment 04, 157,252 have an open body text of 1 KB or more. The scripts of v2 accept v2
+only, so v3 gets its own, which read the catalog and the texts of the deployment
+`config/deployment/full.toml`.
+
+v3 keeps the 400 targets of v2 with their known-item queries, 1,572 in `dev` and 1,566 in
+`test` before the check below, so the same queries can be scored over 4,790 theses and over
+the whole university. A target that does not represent its group in v3 is replaced by the
+representative, and its `detail` and `exact` queries stay only if their passage or term
+stands in the text of the representative. An `exact` query stays only if its term stands in
+no other text of the corpus. v2 allowed up to three theses of the university, and in v3
+a second thesis with the term would be a second right answer.
+
+The targets of v2 over-represent English and Slovak theses (135 and 63 of 400, against 13 %
+and 3 % of the theses marked as defended or without a recorded outcome that have a text of
+20 KB or more), doctoral theses (56, against 9 %) and the Faculty of Mathematics and
+Physics (52, against 8 %). They under-represent bachelor's theses (113, against 43 %). So
+`test` adds 200 new targets drawn from those theses that also have a translated title and an
+abstract in the metadata, 126,932 in experiment 04, without the targets of v2 and the other
+records of their groups. A script will sort the candidates by language, faculty, type and
+decade, pick a random start and take every k-th thesis. Each of the four then keeps its
+share among the candidates on average, and the first keys come closest. A stratum for every
+combination would not work, since there are more combinations than targets. The candidates
+are not the university: bachelor's theses lack an abstract more often and make 34 % of
+them. The score of the new targets is reported apart from the targets of v2. `abstracts.py`
+completes a cut abstract from the text, as in v2, and the new targets get the query types of
+v2 test in Czech and English from the same prompts: about 1,500 queries (v2 test had 1,496
+without `exact`), and fewer `exact` ones than in v2 under the stricter rule.
+
+`dev` keeps the 25 topics of v2 dev with their judgments, and `test` takes the 50 unjudged
+topics of v2 test. They were written for the departments of the v1 corpus, with at least
+one dev topic and two test topics for every faculty. Over the whole university most topics
+have more relevant theses, and the four dev topics without a relevant thesis may get some.
+New pairs come from pooling the top 10 (`dev`) and the top 20 (`test`) of every setup that
+`explorer-eval` can run over the whole university at that time, `bge-m3-dense` at least, and
+of the DSpace search with the syntax escaped (experiment 05). The DSpace run keeps only
+theses of the corpus, as before, and writes a member of a group as its representative.
+`test` gets the deeper pool, because it is frozen and later setups bring theses it does not
+hold. Each pooled setup has its whole top 10 judged, whatever the size of the corpus.
+Recall@100 is left out of the tables of v3 topics, although `score.py` still writes it: over
+the whole university a topic can have hundreds of relevant theses, and no pool the judge can
+afford finds them all. The judge is that of v2: `gpt-oss-120b`, the same prompt, abstracts
+completed by `abstracts.py` and cut at 4,000 characters, temperature 0. A pooled thesis
+without an abstract is judged by its title and keywords, and the share of such theses is
+reported.
+
+The supervisor agreed on 2026-11-29 that a check by the student is enough. The student
+grades a blind sample of 150 pairs of `test`, 50 for each LLM grade, on the page that
+`topics.py sample` writes, and marks with "?" a pair that the title and abstract do not
+decide. The judgments stand under the limits set for v2 on 2026-11-17: a weighted kappa of
+at least 0.6 reweighted to the pool, and a sign test with p of at least 0.05. Otherwise the
+pool is judged again with a changed prompt. `dev` has the same judge and prompt, so the
+check stands for both parts and replaces the one postponed in v2. The 30 pairs of v2 dev
+graded so far stay a trial.
+
+The groups come from the catalog of the whole university, so the new targets and their
+queries can be made after the texts are extracted, and they are fixed before any run.
+`corpus.txt` and the pool follow the import of the vectors. A target or a term that the final
+corpus changes is checked again then, before the judge and the check. `test` is frozen when
+the check passes, before its first result is reported, and `dev` stays open as in v2. The
+new targets take about 600 LLM calls (three per target, about an hour at the rate of v2).
+Counting the exact terms in all texts takes tens of minutes. The judge grades 4,000 to 5,000
+pairs at most in about 70 minutes (v2 judged 1,154 in 17). Grading 150 pairs takes a person
+about three hours.
+
+Thanks to e-INFRA CZ (ID:90254) for the LLM service.
