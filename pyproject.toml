@@ -183,6 +183,12 @@ experiments = [
     # supports at most CUDA 12.6, CI has no GPU.
     "explorer-models-local[cu126] ; sys_platform == 'win32'",
     "explorer-models-local[cpu] ; sys_platform == 'linux'",
+    "bertopic==0.17.4",
+    "datamapplot==0.7.3",
+    "umap-learn==0.6.0",
+    "scikit-learn==1.9.1",
+    "pandas==2.3.3",
+    "hdbscan==0.8.44",
 ]
 
 # Layers inside explorer, following the architecture. deptry checks the dependencies between
