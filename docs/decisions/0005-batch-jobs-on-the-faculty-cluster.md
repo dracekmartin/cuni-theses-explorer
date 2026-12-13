@@ -1,7 +1,7 @@
 # 0005: Batch jobs on the faculty cluster
 
-Date: 2026-11-02, jobs on the MFF cluster from a uv environment on 2026-12-01. Status:
-accepted. Supersedes the point of
+Date: 2026-11-02, jobs on the MFF cluster from a uv environment on 2026-12-01, one index
+spec for both sources of vectors on 2026-12-13. Status: accepted. Supersedes the point of
 [0002](0002-containerization.md) that all batch steps run as compose commands.
 
 ## Context
@@ -33,11 +33,24 @@ the serving node.
   there, and Charliecloud needs the libraries of the driver copied into the image after
   every change of the driver. The lock pins the libraries of the notebook, and the vectors
   of 2,000 passages had a cosine of at least 0.9998 with those of the notebook.
+- The probe on 2026-11-29 found one SLURM cluster, `chimera`, with the login
+  `hpc.cuni.cz`. The GPU nodes of the former gpulab belong to it, so the context above,
+  with gpulab and Chimera as two clusters, no longer holds. Jobs run under the account
+  `ksiprj`, which the coordinator of the computer science section assigned. A GPU job takes
+  an L40S in `gpu-ffa` for up to 12 hours or in `gpu-ffa-long` for up to 7 days, and no
+  other job preempts it there.
 - A job writes its results as files: vectors in shards with a manifest (model, revision,
   snapshot, counts). The batch tools on the serving node import the vectors together with
   the manifest, and the database there builds the index over them. The files stay as the
   source for a repeated import. A data directory is never copied, because it would replace
   the catalog and the caches of the serving node.
+- Vectors from the cluster are a finished input for the build of an index spec that the
+  deployment lists in `index_specs`. The notebook builds the same spec by embedding the
+  chunks with its own GPU. A build from the cluster has no index spec and no setup of its
+  own: search over the two builds passed the regression against each other
+  (Consequences), and a second spec would double every setup over it with its verdict and
+  golden run. A machine that builds an index from vectors of the cluster needs no GPU for
+  the model.
 - Every job can be stopped and started again and continues where it stopped, because the
   cluster may preempt it.
 - Light batch work stays on the serving node as in 0002: synchronization with DSpace,
@@ -53,6 +66,21 @@ the serving node.
   a decision still to come.
 - Thesis texts have to be stored on the cluster during a job. Whether they may stay in its
   `/work` storage is still to be asked.
+- On 2026-11-29 the administrators of the cluster answered that passages of theses and
+  their vectors may lie in `/work`. Only the passages and their ids go to the cluster, no
+  metadata of the catalog. The passages of a body text include its title page, so the
+  names of the author and the supervisor go there all the same. The shards of passages are
+  deleted after the import, and the vectors stay as the source for another import.
+- The first run, on 2026-12-01, embedded the 963,758 passages of evaluation set v1 on one
+  L40S in 46 minutes. The probe estimated 3.6 hours for them on the notebook. Search over
+  the build from these vectors and the build from the notebook passed the criteria of the
+  regression against each other: MRR@10 0.878 against 0.875 of the notebook, nDCG@10 0.636
+  for both, a mean RBO of 0.969, and no significant difference in the randomization test.
+  The cosine of the vectors themselves is no criterion
+  ([0021](0021-models-live-services-and-regression-in-ci.md)). For this comparison the
+  build from the cluster had a spec of its own, `chunks-1000.bge-m3-cluster`, with the
+  setup `bge-m3-dense-cluster`. Neither stays in the repository, and the build `index_2`
+  stays in the development database as the record of the comparison.
 - Job state must be kept per shard of the corpus, so that a requeued job does not start
   from the beginning.
 

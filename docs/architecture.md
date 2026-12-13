@@ -840,6 +840,10 @@ the node that embedded them and the models of its GPUs. The manifest of an expor
 its index spec, and an encoder that gives each text its vector from `out/`, by the kind
 and the hash of the text, lets the builder of that spec build from them.
 
+`explorer-batch index build --vectors <run folder>` builds from them with that encoder.
+On evaluation set v1, search over a build from vectors of the cluster and search over
+the build from the notebook passed the regression against each other (decision 0005).
+
 #### Open
 
 - How often synchronization, chunking and index updates run, and how often the map and
@@ -852,6 +856,10 @@ and the hash of the text, lets the builder of that spec build from them.
   there for large data. This waits for the administrators of the cluster.
 - Whether DSpace derives the defence status from the grade in the same way. The rule above
   follows what the records show.
+
+The administrators of the cluster answered the question on thesis texts on 2026-11-29:
+passages of theses and their vectors may lie in `/work`. The project keeps them in
+`/work/<login>/explorer/`, readable only by its user ([cluster.md](cluster.md)).
 
 #### Interfaces at the points of replacement
 
@@ -1178,6 +1186,11 @@ notebook and the nodes of the cluster, and each measurement names its hardware.
   cluster apart from the serving node for this reason.
 - A PostgreSQL inside a job loads the index builds it needs from files, and only results
   leave the job. A data directory is never copied.
+- The MFF cluster is one SLURM cluster, `chimera`, and its jobs run from a uv environment
+  in `/work`, installed from `uv.lock`, instead of the images (decision 0005). A GPU job
+  takes an L40S in `gpu-ffa` for up to 12 hours or in `gpu-ffa-long` for up to 7 days,
+  where no other job preempts it. Installation runs in `ffa-short`, because some of its
+  nodes reach the internet and the GPU nodes may not ([cluster.md](cluster.md)).
 - Docker Compose serves development and evaluation on the computer of the maintainer, and
   the prototype.
   Manifests for another target, such as Kubernetes, come only when the target is known.
@@ -1241,6 +1254,20 @@ What follows from the estimates:
 - The cost of the reranker and of embedding new theses on a CPU.
 - How long an evaluation job at full scale takes to load the index builds of its set into
   its own PostgreSQL (section 5.4).
+
+Two of these questions are answered. Thesis texts may lie in `/work` (section 4.2). The
+account `ksiprj` gives 7 days on the large GPUs in `gpu-long-ksi`, where jobs of
+partitions with a higher priority can preempt a job, and `gpu-ffa-long` gives 7 days on
+8 L40S to every user, without preemption. Open questions of the cluster remain:
+
+- The partition for the scaling test, whose job runs its own PostgreSQL in a container,
+  and whether that is allowed on the nodes with L40S.
+- Where the HNSW index of the whole catalog is built. It needs about 80 GB of memory
+  (section 6.3), more than the notebook has, and the serving node is not known.
+- Whether an array of 8 jobs may hold the L40S of `gpu-ffa-long` for tens of hours.
+  Until the administrators answer, a job takes one GPU.
+- Whether the shards of passages of the whole catalog, read once by a job, belong in
+  `/work` or in `/scratch`.
 
 ## 7. Crosscutting concepts
 

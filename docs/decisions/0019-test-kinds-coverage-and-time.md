@@ -76,6 +76,16 @@ Interruption tests:
 - For each program one test sends a real SIGTERM to the command in a process of its own
   and checks the exit code 75. That test runs only on Linux (decision 0016).
 - Batch commands write to the catalog, so most of these tests are flow tests marked `db`.
+- `explorer-batch embed run`, the embedding job on the cluster, works in shards and writes
+  only files (decision 0016). Its interruption test stops the embedding of the shards
+  after a shard, runs it again and compares the vectors with a run that was not stopped.
+  It needs no database, and an encoder of the test stands in for the model. The test with
+  a real SIGTERM runs the command and checks that it exits with 75 and leaves only whole
+  shards, without a claim or a temporary file.
+- The job script of SLURM gets tests of its own, which run it with bash on Linux, with
+  fake programs `explorer-batch` and `scontrol` in place of the command and of SLURM. They
+  send the signals that SLURM sends and check when the script returns the job to the
+  queue. One more test checks the `#SBATCH` lines of the script on every system.
 
 Coverage:
 

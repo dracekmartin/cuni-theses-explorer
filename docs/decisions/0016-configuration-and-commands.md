@@ -102,10 +102,25 @@ Commands:
   a command again.
 - A preempted job may be killed right after SIGTERM, because the grace time of SLURM is
   zero by default. Then at most the units in progress are lost.
+- On the MFF cluster SLURM sends SIGKILL 30 seconds after SIGTERM, when it preempts a job
+  and at the time limit of a job. The grace time is zero there as well, and the 30 seconds
+  come from `KillWait`. The embedding job runs in partitions where no job preempts it, so
+  only its time limit stops it. Its script asks for a warning 2 minutes before the limit
+  with `--signal=B:USR1@120` and passes it to the command as SIGTERM. The command then
+  finishes its shard, which takes about 12 seconds on an L40S. The warning is USR1 and not
+  SIGTERM, because `scancel` sends SIGTERM, and a cancelled job must not return to the
+  queue. After 75, or after a kill that followed the warning, the script returns the job
+  to the queue, at most three times by `SLURM_RESTART_COUNT`. After 1, 2, 78 or a kill
+  without the warning a person decides. Here the script differs
+  from the rule for scripts above, which runs a command again after any code above 128:
+  a kill without the warning most likely comes from a lack of memory, and another run
+  would fail the same way.
 - Windows does not deliver SIGTERM to a Python program as a signal it can catch, so tests
   of stopping run in a Linux container or skip on Windows.
 - Jobs on the cluster that need a secret get it in a file readable only by their user,
   because other users or the job listing of PBS can see environment variables.
+- Jobs under SLURM keep a secret in such a file as well. `explorer-batch embed run` reads
+  no database and needs no secret.
 - typer is still a beta (version 0.29) and carries its own copy of the code of click, on
   which it used to depend. Moving to click would mean rewriting the definitions of the
   commands, which are small.

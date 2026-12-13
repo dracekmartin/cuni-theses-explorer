@@ -57,6 +57,19 @@ Reference outputs:
   normalization, is at least 0.999. Scores pass within a tolerance measured the same way
   on the CPU and the GPU. The threshold lies just below the difference measured between
   the devices. If a GPU of the cluster differs more, a measurement there sets it again.
+- The threshold holds on the GPUs of the MFF cluster that were measured. On 2026-11-29
+  the vectors of BGE-M3 for 2,000 passages had a cosine of at least 0.9998 with those of
+  the notebook on a V100, an A100 and an L40S. The H100 was not measured. On 2026-12-01
+  the reference outputs passed on an L40S with a lowest cosine of 0.99997, for the text
+  longer than the input limit.
+- The threshold is for the reference texts, and a whole corpus has outliers below it: of
+  the 963,758 passages of evaluation set v1 embedded on an L40S, two had a cosine below
+  0.999 with the vectors of the notebook, the lowest 0.99822, and the median was 0.999999.
+  The cosine between the passages of two builds is therefore no criterion. The criteria
+  of the regression below decide whether two builds of one index spec give the same
+  search: `explorer-eval compare` applies them to the scored runs of one setup over each
+  build. Search over these two builds passed them
+  ([0005](0005-batch-jobs-on-the-faculty-cluster.md)).
 - An index holds vectors computed by one version of a model and its libraries. When
   another version computes them differently, queries stop matching the index, and search
   gets worse without any error. The reference outputs catch that.
