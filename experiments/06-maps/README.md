@@ -95,6 +95,57 @@ stray characters, probably because the fonts of the PDF have no map to Unicode. 
 vectors of the nine are alike because of this text. The first view of the map leaves
 them out, and zooming out shows them.
 
+## Neighborhood and explanations of edges
+
+`data/06-maps/neighborhood.html` is one file of 3.9 MB that opens in a browser without a
+server and without the internet. It shows a thesis in the middle and its 10 nearest
+theses around it, closer the more similar. Blue neighbors come from the faculty of the
+thesis in the middle, orange ones from another faculty. A click on a neighbor shows why the
+two theses are similar, and a double click walks to it. A search box over the titles and
+a back button help to move around, and all 5,010 theses can be walked. A switch shows the
+neighbors by the chunk mean, by the title with the abstract, or by the chunk pairs, whose
+scores have another scale than the cosines. By the chunk pairs, a thesis on the
+evaluation of teachers in kindergartens has two theses on the evaluation of health care
+staff among its 10 nearest, and by the chunk mean it has none. The page draws with sigma.js 4.1 on
+graphology 0.26. Both libraries are pinned by their SHA-256 and copied into the page.
+
+A static page cannot call the LLM, so `explain_edges.py` explains 30 edges in advance.
+They are the edges of six sample theses, one random thesis with at least 20 chunks from
+each of the six largest faculties, to their five nearest neighbors by `chunk-mean`. Of
+the 30 edges, 14 lead to another faculty and 4 to a thesis in another language. Each edge
+gets 5 chunk pairs. A chunk of A comes first when its best match in B beats its mean best
+match over the 100 nearest theses of A by the most, and it brings its best chunk of B,
+each chunk of B once. The declarations and acknowledgements that `chunk_pairs.py` marks
+are left out. The cosines of the 150 pairs run from 0.54 to 0.89, with a median of 0.73.
+
+`gpt-oss-120b` sees only the chunk pairs, not the titles. It names up to four aspects
+that both theses share, each with the pairs it rests on. Then it checks every aspect
+against the cited passages, for each thesis separately, and the page lists an aspect as
+shared only when it holds for both. The 145 requests took about 3.5 minutes. The answers
+are in `data/06-maps/llm/explanations/` and `data/06-maps/llm/checks/`. The page and
+`data/06-maps/explanations.json` hold passages of the theses, among them a title page with
+names of people, so they stay in `data/` and are not for sharing.
+
+| Aspect | Named | Held for both theses |
+| --- | --- | --- |
+| topic | 56 | 31 |
+| method | 20 | 8 |
+| data | 20 | 12 |
+| domain | 19 | 11 |
+| all | 115 | 62 |
+
+Every edge kept at least one aspect, and 23 of the 30 kept two or more. The held aspects
+are concrete, such as that both theses describe how the ion balance (Na+, Ca2+, K+, H+)
+breaks down during ischemia and reperfusion. Of the 53 aspects that failed, 46 hold for
+one thesis only: the model takes what one passage says and claims it for both. The other
+7 hold for neither. In one of them the model said that both theses collect data by
+interviews with headteachers and by questionnaires for teachers, while one thesis has
+only the interviews and the other only the questionnaires. Claims about the method fail
+most often, 12 of 20. The same model writes and checks, so the check catches a claim that the passages do not carry, but not a misreading
+that both roles share. One of the 150 pairs is a title page with the name of the
+supervisor. Its PDF text reads "Podkování" for "Poděkování", so the net for
+acknowledgements missed it, and the aspect built on it failed the check.
+
 ## Reproduce
 
 From the repository root, with the dev database running and its password in
@@ -105,13 +156,17 @@ uv run python experiments/06-maps/thesis_vectors.py
 uv run python experiments/06-maps/chunk_pairs.py
 uv run python experiments/06-maps/compare_neighbors.py
 uv run python experiments/06-maps/topic_map.py
+uv run python experiments/06-maps/explain_edges.py
+uv run python experiments/06-maps/neighborhood.py
 ```
 
 The outputs, three examples with the titles of the neighbors included, are in
-`data/06-maps/`. `topic_map.py` needs no database. A rerun reads the saved answers of
-the LLM and sends no request while the topics stay the same. On Windows it needs
-`PYTHONUTF8=1` the first time, when datamapplot downloads its scripts and prints marks
-the console cannot show.
+`data/06-maps/`. `topic_map.py` and `neighborhood.py` need no database, and
+`explain_edges.py` reads only the texts of the chunks of its pairs. A rerun reads the
+saved answers of the LLM and sends no request while the topics and the pairs stay the
+same. `neighborhood.py` downloads the two libraries of the page once into
+`data/06-maps/vendor/`. On Windows `topic_map.py` needs `PYTHONUTF8=1` the first time,
+when datamapplot downloads its scripts and prints marks the console cannot show.
 
 ## Acknowledgement
 
