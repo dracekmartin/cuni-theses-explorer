@@ -12,6 +12,17 @@ services:
     # code but 0 or 1 for a crashed backend: it ends every connection and recovers. With
     # init, docker-init is PID 1 and reaps the orphans.
     init: true
+    # WSL has 20 GB of memory on the computer of the maintainer, and only the containers run
+    # in it. The server takes 4 GB of shared_buffers and up to 3 GB for the graph of an index
+    # build (index_build_memory_mb in dev.toml), which leaves about 13 GB for test-db, Docker
+    # and the page cache. effective_cache_size allocates nothing: it tells the planner that
+    # shared_buffers and the page cache together hold about 12 GB, and the rest of the 13 GB
+    # stays for test-db and Docker.
+    command: ["postgres", "-c", "shared_buffers=4GB", "-c", "effective_cache_size=12GB"]
+    # A parallel build of an HNSW index keeps its graph in shared memory, and Docker gives
+    # a container only 64 MB of it. With 64 MB a parallel build with 3 GB of memory failed
+    # at the start with "could not resize shared memory segment", with 4 GB it ran.
+    shm_size: 4gb
     environment:
       POSTGRES_USER: explorer
       # The same variable the programs read. Without it the image refuses to start. A required

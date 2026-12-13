@@ -795,8 +795,9 @@ run, and a build without it has no manifest yet, so search does not use it. A bu
 has the index already, such as one that a run after `sync` extends, inserts into it. The
 memory and the parallel workers that PostgreSQL gives the index come from
 `index_build_memory_mb` and `index_build_workers` in the table `[database]` of the
-deployment, because they depend on the machine of the database. On the notebook Docker
-gives the container 64 MB of shared memory, too little for the graph of a parallel build.
+deployment, because they depend on the machine of the database. A parallel build keeps the
+graph in shared memory, and Docker gives a container 64 MB of it unless `shm_size` in
+`compose.yaml` says more.
 
 Search reads a build through `CurrentBuilds` in `explorer.indexes.current`, which finds the
 current build of a spec, and `DenseIndex` in `explorer.indexes.dense`, which returns the

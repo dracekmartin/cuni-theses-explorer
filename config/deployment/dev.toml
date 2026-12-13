@@ -17,11 +17,13 @@ host = "127.0.0.1"
 port = 5432
 name = "explorer"
 user = "explorer"
-# The HNSW index of the 925,000 chunks of v1 takes 2.5 GB on disk in index build 1. Docker
-# gives the container 64 MB of shared memory, too little for the graph of a parallel build,
-# so one process builds it.
+# The HNSW index of the 925,000 chunks of v1 takes 2.5 GB on disk in index build 1, so its
+# graph fits into 3 GB. compose.yaml gives the database shared memory for it. At most four
+# workers and the leader take five of the ten processors of WSL, the rest stays for tests.
+# PostgreSQL asks for fewer workers on a smaller table: the vectors lie in its TOAST table,
+# and for the 9,536 pages of index_1.entries it asks for three.
 index_build_memory_mb = 3072
-index_build_workers = 0
+index_build_workers = 4
 
 [logging]
 level = "INFO"
