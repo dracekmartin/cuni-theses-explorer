@@ -4,9 +4,28 @@ How can the theses be shown as an interactive map and a graph of topic similarit
 filters and a generated explanation of why two theses are similar, and what should decide
 which theses are neighbors?
 
-In progress, 2026-12-13. Corpus: the 5,010 public theses of eval/v1 that have chunks in
-index build 1 of the dev database (BGE-M3, chunks of 1,000 characters). Topics: eval/v1.
-Builds on: experiment 05. Hardware: desktop, Ryzen 5 7600X (6 cores), no CUDA.
+Prototypes done, 2026-12-14. Corpus: the 5,010 public theses of eval/v1 that have chunks
+in index build 1 of the dev database (BGE-M3, chunks of 1,000 characters). Topics:
+eval/v1. Builds on: experiment 05. Hardware: desktop, Ryzen 5 7600X (6 cores), no CUDA.
+
+Four prototypes came out, each one file in `data/06-maps/` that opens without a server:
+
+- `map-v1.html`: a topic map of the 5,010 theses, with 96 topics and 16 areas named by
+  `gpt-oss-120b`, a search over the titles, and filters by faculty, type, language and
+  year.
+- `neighborhood.html`: a thesis with its 10 nearest theses by three representations, and
+  30 edges explained from their chunk pairs.
+- `bridges.html`: a matrix of the neighbor edges between the 17 faculties against a random
+  model, each pair of faculties with the topics it joins and one explained edge.
+- `language-map.png`: map v1 by the language of each thesis, next to a test of BGE-M3 on
+  the Czech and the English abstract of one thesis.
+
+For the design it follows that the mean of the chunk vectors of a thesis is enough for the
+map: no other representation does clearly better on the topics, and it needs no model. An
+explanation of a pair of theses needs a check of each claim. Of the 575 claims of
+`gpt-oss-120b`, 292 held for both theses, and most of the others held for one thesis only.
+BGE-M3 finds the abstract of the same thesis in the other language in 98.6 % of cases, but
+among the next neighbors it prefers its own language, English texts more than Czech ones.
 
 ## Who is a neighbor
 
@@ -40,10 +59,10 @@ only reorder its 100 nearest, and the two chunk pair variants share 68%. In all 
 On the topics, the title with the abstract finds 5.8 points fewer relevant neighbors than
 the chunk mean. The 95% interval runs from 1.0 to 12.3 points when the bootstrap draws
 whole topics (154 relevant theses in 22 topics). The title with the abstract also has the
-most unjudged neighbors, 49%. The judged theses came from the top 10 of 16 search runs,
-14 of them over chunks, so part of the gap may be relevant neighbors that nobody judged. Among its judged
-neighbors, the title with the abstract has the highest share of relevant ones, 0.87
-against 0.86 for the chunk mean.
+most unjudged neighbors, 49%. The judged theses came from the top 10 of 16 search runs, 14
+of them over chunks, so part of the gap may be relevant neighbors that nobody judged.
+Among its judged neighbors, the title with the abstract has the highest share of relevant
+ones, 0.87 against 0.86 for the chunk mean.
 
 `chunk-pairs-raw` finds 3.1 points more relevant neighbors than the chunk mean, with an
 interval from −1.2 to 6.9, which is no clear gain. In 4.3% of its edges a declaration of
@@ -68,9 +87,9 @@ in the legend selects its theses. Dragging over the histogram selects a range of
 A point shows its title, faculty, type, year and language, with no names of people, and
 a click opens the thesis in DSpace.
 
-`topic_map.py` lays out the neighbor graph of `chunk-mean` with UMAP, each thesis with
-its 14 nearest neighbors, in 5 dimensions for clustering and in 2 for the picture (under 30 s).
-HDBSCAN, run by BERTopic, finds 96 topics of 15 to 98 theses (median 31) in the 5
+`topic_map.py` lays out the neighbor graph of `chunk-mean` with UMAP, each thesis with its
+14 nearest neighbors, in 5 dimensions for clustering and in 2 for the picture (under 30
+s). HDBSCAN, run by BERTopic, finds 96 topics of 15 to 98 theses (median 31) in the 5
 dimensions and leaves 1,322 theses (26%) in no topic. They stay grey on the map. Ward
 linkage of the topic centers merges the topics into 16 areas. `gpt-oss-120b` names each
 topic from its 10 most typical words (c-TF-IDF over titles and abstracts), its three
@@ -98,15 +117,15 @@ them out, and zooming out shows them.
 ## Neighborhood and explanations of edges
 
 `data/06-maps/neighborhood.html` is one file of 3.9 MB that opens in a browser without a
-server and without the internet. It shows a thesis in the middle and its 10 nearest
-theses around it, closer the more similar. Blue neighbors come from the faculty of the
-thesis in the middle, orange ones from another faculty. A click on a neighbor shows why the
-two theses are similar, and a double click walks to it. A search box over the titles and
-a back button help to move around, and all 5,010 theses can be walked. A switch shows the
+server and without the internet. It shows a thesis in the middle and its 10 nearest theses
+around it, closer the more similar. Blue neighbors come from the faculty of the thesis in
+the middle, orange ones from another faculty. A click on a neighbor shows why the two
+theses are similar, and a double click walks to it. A search box over the titles and a
+back button help to move around, and all 5,010 theses can be walked. A switch shows the
 neighbors by the chunk mean, by the title with the abstract, or by the chunk pairs, whose
-scores have another scale than the cosines. By the chunk pairs, a thesis on the
-evaluation of teachers in kindergartens has two theses on the evaluation of health care
-staff among its 10 nearest, and by the chunk mean it has none. The page draws with sigma.js 4.1 on
+scores have another scale than the cosines. By the chunk pairs, a thesis on the evaluation
+of teachers in kindergartens has two theses on the evaluation of health care staff among
+its 10 nearest, and by the chunk mean it has none. The page draws with sigma.js 4.1 on
 graphology 0.26. Both libraries are pinned by their SHA-256 and copied into the page.
 
 A static page cannot call the LLM, so `explain_edges.py` explains 30 edges in advance.
@@ -137,14 +156,15 @@ names of people, so they stay in `data/` and are not for sharing.
 Every edge kept at least one aspect, and 23 of the 30 kept two or more. The held aspects
 are concrete, such as that both theses describe how the ion balance (Na+, Ca2+, K+, H+)
 breaks down during ischemia and reperfusion. Of the 53 aspects that failed, 46 hold for
-one thesis only: the model takes what one passage says and claims it for both. The other
-7 hold for neither. In one of them the model said that both theses collect data by
-interviews with headteachers and by questionnaires for teachers, while one thesis has
-only the interviews and the other only the questionnaires. Claims about the method fail
-most often, 12 of 20. The same model writes and checks, so the check catches a claim that the passages do not carry, but not a misreading
-that both roles share. One of the 150 pairs is a title page with the name of the
-supervisor. Its PDF text reads "Podkování" for "Poděkování", so the net for
-acknowledgements missed it, and the aspect built on it failed the check.
+one thesis only: the model takes what one passage says and claims it for both. The other 7
+hold for neither. In one of them the model said that both theses collect data by
+interviews with headteachers and by questionnaires for teachers, while one thesis has only
+the interviews and the other only the questionnaires. Claims about the method fail most
+often, 12 of 20. The same model writes and checks, so the check catches a claim that the
+passages do not carry, but not a misreading that both roles share. One of the 150 pairs is
+a title page with the name of the supervisor. Its PDF text reads "Podkování" for
+"Poděkování", so the net for acknowledgements missed it, and the aspect built on it failed
+the check.
 
 ## Bridges between faculties
 
@@ -245,10 +265,10 @@ rerun reads the saved answers of the LLM and sends no request while the topics a
 pairs stay the same. An answer that fails its check, such as one with five aspects, is
 asked again and kept in a folder `rejected/`. After three such answers to one prompt the
 script stops, and a rerun goes on from the saved answers. `neighborhood.py` downloads the
-two libraries of the page once into `data/06-maps/vendor/`. On Windows `topic_map.py` needs
-`PYTHONUTF8=1` the first time, when datamapplot downloads its scripts and prints marks the
-console cannot show. `language_map.py` reads the database only to choose its sample of
-abstracts, and embeds them only when the stored vectors are for another sample.
+two libraries of the page once into `data/06-maps/vendor/`. On Windows `topic_map.py`
+needs `PYTHONUTF8=1` the first time, when datamapplot downloads its scripts and prints
+marks the console cannot show. `language_map.py` reads the database only to choose its
+sample of abstracts, and embeds them only when the stored vectors are for another sample.
 
 ## Acknowledgement
 
