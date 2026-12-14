@@ -131,7 +131,7 @@ members = ["libs/*", "apps/*"]
 [tool.uv]
 # The same minor version as the build backend uv_build, CI's setup-uv reads it too.
 required-version = ">=0.13.7,<0.14"
-# The lock covers the notebook and Linux (CI, the faculty cluster).
+# The lock covers Windows (the computer of the maintainer) and Linux (CI, the faculty cluster).
 environments = ["sys_platform == 'win32'", "sys_platform == 'linux'"]
 default-groups = ["dev", "experiments"]
 # torch comes only through these extras, each from its own index.
@@ -179,10 +179,9 @@ experiments = [
     "scipy-stubs==1.18.1.1",
     "simplemma==2.0.0",
     "transformers==5.16.1",
-    # torch and sentence-transformers, pinned in the extras. The notebook's driver (560.94)
-    # supports at most CUDA 12.6, CI has no GPU.
-    "explorer-models-local[cu126] ; sys_platform == 'win32'",
-    "explorer-models-local[cpu] ; sys_platform == 'linux'",
+    # torch and sentence-transformers, pinned in the extras. Neither the computer of the
+    # maintainer nor CI has an NVIDIA GPU, so the group takes the build of torch for the CPU.
+    "explorer-models-local[cpu]",
     "bertopic==0.17.4",
     "datamapplot==0.7.3",
     "umap-learn==0.6.0",

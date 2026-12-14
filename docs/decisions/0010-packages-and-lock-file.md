@@ -2,15 +2,17 @@
 
 Date: 2026-11-03, plugins dropped and the map moved into the batch tools on 2026-11-16,
 torch in the extras of `explorer-models-local` on 2026-11-29, the extra `cu126` of the
-batch tools on 2026-12-01. Status: accepted.
+batch tools on 2026-12-01, the `experiments` group on the CPU on Windows too on 2026-12-14.
+Status: accepted.
 
 ## Context
 
 The application has a core library, three programs (API, batch tools, evaluation) and
 a library of in-process models with torch, which also runs the model server. Some parts
 need torch and CUDA. Others must install without them, for example the API on a serving
-node without a GPU, or the tests of the core in CI. The code runs on a Windows notebook and on Linux (CI, the faculty cluster).
-The architecture decides which components get a package of their own
+node without a GPU, or the tests of the core in CI. The code runs on Windows (the computer
+of the maintainer) and on Linux (CI, the faculty cluster). The architecture decides which
+components get a package of their own
 ([architecture, Code packages](../architecture.md#code-packages)).
 
 ## Decision
@@ -38,13 +40,16 @@ The architecture decides which components get a package of their own
   reported results.
 - torch comes only from the package with the in-process model adapters,
   `explorer-models-local`, in two extras that exclude each other: `cpu` from the CPU index
-  of PyTorch and `cu126` from its CUDA 12.6 index. The notebook's driver (560.94) supports
-  at most CUDA 12.6. sentence-transformers needs torch, so it is in the same extras. The
-  lock holds both builds of torch. The `experiments` group takes `cu126` on Windows and
-  `cpu` on Linux, and the extra `local-models` of a program takes `cpu`, because the images
-  have no GPU. Checked with `uv sync --dry-run` for both platforms:
-  - `uv sync` on the notebook installs torch with CUDA for the experiments and the
-    adapters,
+  of PyTorch and `cu126` from its CUDA 12.6 index. The driver of the notebook that the
+  maintainer used until 2026-12-13 (560.94) supported at most CUDA 12.6, and torch for
+  CUDA 12.6 runs on the L40S of the cluster too. sentence-transformers needs torch, so it is
+  in the same extras. The lock holds both builds of torch. The `experiments` group takes
+  `cpu`, because neither the computer of the maintainer nor CI has an NVIDIA GPU. Until
+  2026-12-14 it took `cu126` on Windows, for the GPU of the notebook. The extra
+  `local-models` of a program takes `cpu`, because the images have no GPU. Checked with
+  `uv sync --dry-run` for both platforms:
+  - `uv sync` on the computer of the maintainer installs torch for the CPU for the
+    experiments and the adapters,
   - `uv sync --all-packages` in the CI jobs `quality` and `models` installs torch for the
     CPU,
   - `uv sync --package explorer-api --extra local-models --no-default-groups` in an image
@@ -54,7 +59,7 @@ The architecture decides which components get a package of their own
   - `uv sync --package explorer-models-local --extra cu126 --no-default-groups` gives
     torch with CUDA on Linux, for a GPU of the cluster. Nobody has run it on such
     a machine yet,
-  - `--extra cpu` together with the `experiments` group stops with an error of uv about
+  - `--extra cu126` together with the `experiments` group stops with an error of uv about
     the two extras.
 - uv cannot declare a conflict with a group of a virtual workspace root: an entry of
   `conflicts` needs a package, and the root has none. The group therefore takes the extras
@@ -75,10 +80,10 @@ The architecture decides which components get a package of their own
   `uv sync --frozen --package explorer-batch --extra cu126` then installs only the batch
   tools, with torch for CUDA 12.6 on Linux. `--package` installs no group of the root, so
   the command needs no `--no-default-groups`, and the `experiments` group, which takes the
-  extra `cpu` on Linux, stays out. `conflicts`
+  extra `cpu`, stays out. `conflicts`
   needs no new entry: uv carries the conflict of the two extras over to an extra that takes
-  one of them, and `uv sync --all-packages --extra cu126` on Linux stops with an error about
-  the two extras. Checked with
+  one of them, and `uv sync --package explorer-batch --extra cu126 --extra local-models`
+  stops with an error about the two extras. Checked with
   `uv sync --dry-run --python-platform x86_64-unknown-linux-gnu`, and installed on the
   cluster on 2026-12-01, where BGE-M3 gave its reference outputs on an L40S
   ([cluster.md](../cluster.md)).

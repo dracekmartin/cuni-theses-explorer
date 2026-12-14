@@ -14,7 +14,8 @@ explorer-eval = "explorer_eval.cli:main"
 
 [project.optional-dependencies]
 # The adapters need torch, which explorer-models-local brings only through one of its extras.
-# The CUDA build comes from the group experiments of the workspace, which conflicts with cpu.
+# The evaluation computes the queries on the CPU, like the API, so it takes the build for the
+# CPU, the same one as the group experiments of the workspace.
 local-models = ["explorer-models-local[cpu]"]
 
 [tool.uv.sources]
