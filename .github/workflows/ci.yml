@@ -29,12 +29,13 @@ jobs:
       - name: Install the workspace, the tools and the experiment dependencies
         run: uv sync --all-packages --locked
 
-      # The same script runs on the notebook: ruff, basedpyright, import-linter, deptry,
-      # and the tests without the marker model with coverage.
+      # The same script runs on the computer of the maintainer: ruff, basedpyright,
+      # import-linter, deptry, and the tests without the marker model with coverage.
       - name: The checks of tools/check.py
         run: uv run --no-sync python tools/check.py
 
-      # The regression runs outside CI, over the index builds on the notebook or the cluster.
+      # The regression runs outside CI, over the index builds on the computer of the
+      # maintainer or on the cluster.
       # Here only its verdicts are checked against the files of the setups.
       - name: Every setup has a passed regression that matches its files
         run: uv run --no-sync explorer-eval setups check
