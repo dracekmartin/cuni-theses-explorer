@@ -5,6 +5,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Any
 
+from llm import PLACEHOLDER
 from overview import Overview, valid_overview, valid_safety
 from passages import Passage, Settings
 
@@ -12,14 +13,21 @@ from explorer.texts.languages import SimplemmaDetector
 
 
 class ScriptedLLM:
-    """Returns the given answers in order and remembers the steps that asked."""
+    """Returns the given answers in order and remembers the steps and prompts that asked.
 
-    def __init__(self, answers: list[dict[str, Any]]) -> None:
+    None stands for an answer that failed its check.
+    """
+
+    def __init__(self, answers: list[dict[str, Any] | None]) -> None:
         self._answers = iter(answers)
         self.steps: list[str] = []
+        self.prompts: list[str] = []
 
-    def ask_json(self, step: str, *_: Any, **__: Any) -> tuple[dict[str, Any], dict[str, Any]]:
+    def ask_json(
+        self, step: str, prompt: str, *_: Any, **__: Any
+    ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
         self.steps.append(step)
+        self.prompts.append(prompt)
         return next(self._answers), {"step": step}
 
 
@@ -83,6 +91,16 @@ def test_one_english_sentence_in_a_czech_overview_counts_as_another_language() -
 
     assert not overview._drifted(written(czech), "cs")
     assert overview._drifted(written([*czech, english]), "cs")
+
+
+def test_the_prompt_of_a_czech_overview_gives_the_czech_word_for_a_thesis() -> None:
+    llm = ScriptedLLM([None])
+    record = _record([])
+    _overview(llm)._write("q", [_passage(1), _passage(2)], record)
+    assert llm.steps == ["generate"]
+    assert 'a thesis is "práce"' in llm.prompts[0]
+    assert not PLACEHOLDER.search(llm.prompts[0])
+    assert record["stopped"]["gate"] == "support"
 
 
 def test_a_sentence_that_cites_only_unchosen_chunks_is_unsupported_without_a_call() -> None:

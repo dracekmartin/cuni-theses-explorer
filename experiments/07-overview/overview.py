@@ -57,6 +57,18 @@ CONFIDENT_LANGUAGE = 0.75
 LLM_WORKERS = 3
 # The languages of the answer: those that the query analyzer tells apart.
 LANGUAGE_NAMES = {Language.CS: "Czech", Language.EN: "English"}
+# The rule of the prompt "generate" on the word for a thesis, by the language of the answer.
+# On 2026-12-13 three of 8 Czech overviews called the theses "Thesis" or "Theses", the word
+# of the English prompt, when the prompt asked only for "the word for a thesis" in Czech.
+# With the Czech word, one still put "Theses" before the titles of theses. An example of
+# a sentence that starts with a title removed it, but then every sentence started so.
+THESIS_WORDS = {
+    Language.CS: (
+        'a thesis is "práce" or "závěrečná práce", in the plural "práce", never "thesis" or'
+        ' "theses", also before the title of a thesis'
+    ),
+    Language.EN: 'a thesis is "thesis", in the plural "theses"',
+}
 # What the page shows instead of an overview when a gate stops it, in the language of the
 # answer. The reason of the gate stays in the record of the run.
 STOP_MESSAGES = {
@@ -210,13 +222,15 @@ class Overview:
 
     def _write(self, query: str, chosen: list[Passage], record: dict[str, Any]) -> None:
         by_number = {passage.number: passage for passage in chosen if passage.number is not None}
-        language = LANGUAGE_NAMES[Language(record["answer_language"])]
+        answer_language = Language(record["answer_language"])
+        language = LANGUAGE_NAMES[answer_language]
         prompt = fill_prompt(
             "generate",
             query=query,
             passages=format_passages(chosen),
             sentences=self._settings.sentences,
             language=language,
+            thesis_words=THESIS_WORDS[answer_language],
         )
         written, call = self._llm.ask_json(
             "generate", prompt, valid_overview, effort="medium", max_tokens=4000
