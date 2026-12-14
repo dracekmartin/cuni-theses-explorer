@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<title>Mosty mezi fakultami UK</title>
+<style>
+  body { margin: 0; font: 14px/1.45 system-ui, sans-serif; color: #1f2937; display: grid;
+         grid-template-columns: 1fr 460px; height: 100vh; }
+  main { overflow: auto; padding: 14px 18px; border-right: 1px solid #e5e7eb; }
+  aside { overflow-y: auto; padding: 14px 16px; }
+  h1 { font-size: 18px; margin: 0 0 6px; }
+  h2 { font-size: 15px; margin: 4px 0 6px; }
+  h3 { font-size: 14px; margin: 14px 0 4px; }
+  .muted { color: #6b7280; font-size: 12px; }
+  .intro { max-width: 760px; }
+  table { border-collapse: separate; border-spacing: 2px; margin: 10px 0 6px; }
+  th { font-size: 12px; font-weight: 600; color: #374151; padding: 0 4px; white-space: nowrap; }
+  th.row { text-align: right; }
+  th.hot { background: #e5e7eb; border-radius: 2px; }
+  td { width: 44px; height: 26px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums;
+       border-radius: 2px; cursor: pointer; }
+  td.empty { color: #9ca3af; background: #fff; box-shadow: inset 0 0 0 1px #e5e7eb; }
+  td.diagonal { color: #6b7280; background: #f9fafb; font-style: italic; cursor: default; }
+  td.selected { outline: 2px solid #111827; outline-offset: -1px; }
+  #status { min-height: 18px; }
+  #legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; font-size: 12px; }
+  #legend span { display: inline-flex; align-items: center; gap: 4px; }
+  .swatch { width: 14px; height: 14px; border-radius: 2px; display: inline-block; }
+  button { font: inherit; cursor: pointer; border: 1px solid #d1d5db; background: #f9fafb; border-radius: 4px;
+           padding: 2px 8px; display: block; width: 100%; text-align: left; margin: 2px 0; }
+  details.group { margin: 4px 0; }
+  details.group ul { margin: 4px 0; padding-left: 18px; }
+  details.group li { margin: 3px 0; }
+  .aspect { margin: 6px 0; }
+  .kind { font-size: 11px; font-weight: 600; text-transform: uppercase; color: #374151; }
+  .rejected { color: #6b7280; }
+  details.pair { margin: 6px 0; border: 1px solid #e5e7eb; border-radius: 4px; padding: 4px 6px; }
+  .passage { white-space: pre-line; font-size: 12px; margin: 4px 0; padding: 4px 6px;
+             background: #f9fafb; border-left: 3px solid #d1d5db; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Mosty mezi fakultami UK</h1>
+  <p class="muted intro">Hrana spojuje dvě práce, když je jedna mezi <span id="k"></span> nejbližšími
+    pracemi druhé podle průměru vektorů pasáží. Číslo v buňce je počet hran mezi dvěma fakultami.
+    Barva ho porovná s počtem, který by se čekal, kdyby se hrany mezi fakultami spojily náhodně
+    a každé fakultě zůstal její počet hran do jiných fakult. Na diagonále je, kolik procent hran
+    prací fakulty vede k pracím téže fakulty. Pořadí fakult dává vedle sebe ty, které se potkávají často.</p>
+  <table id="matrix"></table>
+  <div id="status" class="muted"></div>
+  <div id="legend"></div>
+</main>
+<aside id="panel"></aside>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+"use strict";
+const DATA = JSON.parse(document.getElementById("data").textContent);
+const [SHORT, NAME, SIZE, WITHIN] = [0, 1, 2, 3];
+const [TITLE, FACULTY, YEAR, TYPE, LANGUAGE, LINK] = [0, 1, 2, 3, 4, 5];
+const F = DATA.faculties;
+// Lower bound of the ratio to the expected count, fill, ink and label of each step.
+const BINS = [
+  [4, "#1757ac", "#ffffff", "4× a víc"],
+  [2, "#519ced", "#111827", "2× až 4×"],
+  [1.25, "#b6d5f8", "#111827", "1,25× až 2×"],
+  [0.8, "#efefef", "#111827", "0,8× až 1,25×"],
+  [0.5, "#f9cdcb", "#111827", "0,5× až 0,8×"],
+  [0.25, "#f08a87", "#111827", "0,25× až 0,5×"],
+  [0, "#c22f30", "#ffffff", "pod 0,25×"],
+];
+const number = (value, digits = 0) => value.toLocaleString("cs-CZ", { maximumFractionDigits: digits });
+// Below 0.1 a ratio gets two decimals, else a rare bridge would read as 0×.
+const times = (value) => number(value, value < 0.1 ? 2 : 1) + "×";
+const edgeCount = (n) => `${number(n)} ${n === 1 ? "hrana" : n >= 2 && n <= 4 ? "hrany" : "hran"}`;
+const ratio = (i, j) => DATA.counts[i][j] / DATA.expected[i][j];
+const binOf = (value) => BINS.find(([lower]) => value >= lower);
+let selected = null;
+
+function el(tag, attributes, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attributes || {})) {
+    if (key === "onclick") node.addEventListener("click", value);
+    else node.setAttribute(key, value);
+  }
+  for (const child of children) node.append(child);
+  return node;
+}
+
+function titleOf(row) {
+  const t = DATA.theses[row];
+  return t[LINK] ? el("a", { href: t[LINK], target: "_blank" }, t[TITLE]) : t[TITLE];
+}
+
+function describe(row) {
+  const t = DATA.theses[row];
+  return [t[FACULTY], t[TYPE], t[YEAR], t[LANGUAGE]].filter(Boolean).join(" · ");
+}
+
+function cellText(i, j) {
+  if (i === j) {
+    return `${F[i][SHORT]}: ${number(100 * F[i][WITHIN])} % hran jejích ${number(F[i][SIZE])} prací`
+      + " zůstává uvnitř fakulty.";
+  }
+  const n = DATA.counts[i][j], expected = DATA.expected[i][j];
+  return `${F[i][SHORT]} × ${F[j][SHORT]}: ${edgeCount(n)}, čekalo by se ${number(expected, expected < 10 ? 1 : 0)}`
+    + (n ? `, tedy ${times(ratio(i, j))}.` : ".");
+}
+
+function drawMatrix() {
+  const table = document.getElementById("matrix");
+  table.append(el("tr", {}, el("th", {}), ...F.map((f, j) => el("th", { "data-col": j, title: f[NAME] }, f[SHORT]))));
+  F.forEach((f, i) => {
+    const row = el("tr", {}, el("th", { class: "row", "data-row": i, title: f[NAME] }, f[SHORT]));
+    F.forEach((_, j) => {
+      const n = DATA.counts[i][j];
+      const cell = el("td", { "data-i": i, "data-j": j },
+        i === j ? `${Math.round(100 * f[WITHIN])} %` : number(n));
+      if (i === j) cell.className = "diagonal";
+      else if (!n) cell.className = "empty";
+      else { const [, fill, ink] = binOf(ratio(i, j)); cell.style.background = fill; cell.style.color = ink; }
+      row.append(cell);
+    });
+    table.append(row);
+  });
+  table.addEventListener("mouseover", (event) => {
+    const cell = event.target.closest("td");
+    for (const th of table.querySelectorAll("th.hot")) th.classList.remove("hot");
+    if (!cell) return;
+    const [i, j] = [Number(cell.dataset.i), Number(cell.dataset.j)];
+    table.querySelector(`th[data-row="${i}"]`).classList.add("hot");
+    table.querySelector(`th[data-col="${j}"]`).classList.add("hot");
+    document.getElementById("status").textContent = cellText(i, j);
+  });
+  table.addEventListener("click", (event) => {
+    const cell = event.target.closest("td");
+    if (cell && cell.dataset.i !== cell.dataset.j) select(Number(cell.dataset.i), Number(cell.dataset.j));
+  });
+  document.getElementById("legend").replaceChildren(
+    el("span", { class: "muted" }, "Počet hran proti očekávání:"),
+    ...BINS.map(([, fill, , label]) => el("span", {}, el("span", { class: "swatch", style: `background:${fill}` }), label)),
+    el("span", {}, el("span", { class: "swatch", style: "box-shadow: inset 0 0 0 1px #e5e7eb" }), "žádná hrana"));
+}
+
+function explanation(edge) {
+  const parts = [
+    el("div", {}, "A: ", titleOf(edge.a), el("div", { class: "muted" }, describe(edge.a))),
+    el("div", {}, "B: ", titleOf(edge.b), el("div", { class: "muted" }, describe(edge.b))),
+    el("p", { class: "muted" }, `Hrana z nejčastější dvojice témat s podobností nejblíž mediánu`
+      + ` buňky (kosinus ${edge.similarity.toFixed(3)}), ne ta nejpodobnější. Tvrzení napsal ${DATA.model}`
+      + " jen z dvojic pasáží níže. Potom každé tvrzení ověřil proti citovaným pasážím obou prací."),
+  ];
+  const aspect = (a) => el("div", { class: "aspect" + (a.holds ? "" : " rejected") },
+    el("span", { class: "kind" }, a.kind), " ", a.claim, " ",
+    el("span", { class: "muted" }, `(dvojice ${a.pairs.join(", ")})`),
+    a.holds ? "" : el("div", { class: "muted" },
+      `A ${a.a ? "podporuje" : "nepodporuje"}, B ${a.b ? "podporuje" : "nepodporuje"}: ${a.reason}`));
+  const holding = edge.aspects.filter((a) => a.holds), failed = edge.aspects.filter((a) => !a.holds);
+  parts.push(...holding.map(aspect));
+  if (!holding.length) parts.push(el("p", { class: "muted" }, "Ověřením neprošlo žádné tvrzení."));
+  if (failed.length) {
+    parts.push(el("details", {}, el("summary", {}, `Ověřením neprošlo (${failed.length})`), ...failed.map(aspect)));
+  }
+  edge.pairs.forEach((p, i) => parts.push(el("details", { class: "pair" },
+    el("summary", {}, `Dvojice ${i + 1} · kosinus ${p.similarity.toFixed(2)} · pasáž`
+      + ` ${p.a_position + 1} z ${edge.a_chunks} a ${p.b_position + 1} z ${edge.b_chunks}`),
+    el("div", { class: "passage" }, "A: " + p.a_text),
+    el("div", { class: "passage" }, "B: " + p.b_text))));
+  return parts;
+}
+
+function topicPair(a, b) {
+  if (a && a === b) return `${a} (obě strany)`;
+  return `${a || "bez tématu"} ↔ ${b || "bez tématu"}`;
+}
+
+function select(i, j) {
+  for (const cell of document.querySelectorAll("td.selected")) cell.classList.remove("selected");
+  for (const [r, c] of [[i, j], [j, i]]) document.querySelector(`td[data-i="${r}"][data-j="${c}"]`).classList.add("selected");
+  const [a, b] = i < j ? [i, j] : [j, i];
+  const info = DATA.cells[a + "|" + b];
+  const parts = [el("button", { onclick: showIntro }, "Zpět na přehled"),
+    el("h2", {}, `${F[a][SHORT]} × ${F[b][SHORT]}`),
+    el("div", { class: "muted" }, `${F[a][NAME]} (${number(F[a][SIZE])} prací) a ${F[b][NAME]}`
+      + ` (${number(F[b][SIZE])} prací)`),
+    el("p", {}, cellText(a, b))];
+  if (info) {
+    parts.push(el("h3", {}, "Témata, přes která se potkávají"),
+      el("div", { class: "muted" }, `Témata z mapy v1, vlevo ${F[a][SHORT]}, vpravo ${F[b][SHORT]}.`
+        + " Práce jsou v pořadí bez vztahu k podobnosti."),
+      ...info.groups.map(([left, right, n, edges]) => el("details", { class: "group" },
+        el("summary", {}, `${number(n)}× ${topicPair(left, right)}`),
+        el("ul", {}, ...edges.map(([x, y]) => el("li", {}, titleOf(x), " ↔ ", titleOf(y)))),
+        n > edges.length ? el("div", { class: "muted" }, `a dalších ${number(n - edges.length)} hran`) : "")));
+    if (info.group_count > info.groups.length) {
+      parts.push(el("div", { class: "muted" }, `a dalších ${number(info.group_count - info.groups.length)} dvojic témat`));
+    }
+    parts.push(el("h3", {}, "Vysvětlená hrana"), ...explanation(info.explained));
+  }
+  const panel = document.getElementById("panel");
+  panel.replaceChildren(...parts);
+  panel.scrollTop = 0;
+}
+
+function showIntro() {
+  for (const cell of document.querySelectorAll("td.selected")) cell.classList.remove("selected");
+  const cells = Object.keys(DATA.cells).map((key) => key.split("|").map(Number));
+  const button = ([i, j]) => el("button", { onclick: () => select(i, j) },
+    `${F[i][SHORT]} × ${F[j][SHORT]}: ${edgeCount(DATA.counts[i][j])}, ${times(ratio(i, j))}`);
+  const byRatio = cells.sort((x, y) => ratio(...y) - ratio(...x));
+  document.getElementById("panel").replaceChildren(
+    el("h2", {}, "Kde se fakulty potkávají"),
+    el("p", {}, "Klik na buňku ukáže témata, přes která se dvě fakulty potkávají, a jednu hranu mezi"
+      + " nimi s vysvětlením od LLM. Stránka LLM nevolá, vysvětlení vznikla předem."),
+    el("h3", {}, "Nejsilnější mosty"),
+    el("div", { class: "muted" }, "Nejvíc hran proti očekávání."), ...byRatio.slice(0, 6).map(button),
+    el("h3", {}, "Vzácné mosty"),
+    el("div", { class: "muted" }, "Nejméně hran proti očekávání, ale aspoň jedna."),
+    ...byRatio.slice(-6).reverse().map(button));
+}
+
+document.getElementById("k").textContent = DATA.k;
+drawMatrix();
+showIntro();
+</script>
+</body>
+</html>
