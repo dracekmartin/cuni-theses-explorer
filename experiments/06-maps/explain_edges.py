@@ -26,6 +26,8 @@ from __future__ import annotations
 import json
 import sys
 from collections import Counter
+from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -133,35 +135,25 @@ def read_chunk_texts(connection: Any, chunk_ids: list[int]) -> dict[int, tuple[i
     return texts
 
 
-def build_edge_pairs(theses: list[Thesis]) -> dict[str, Any]:
-    """Return the sample edges with the texts of their chunk pairs, read from the database."""
-    ids = [thesis.thesis_id for thesis in theses]
-    chunks = load_chunk_vectors(ids)
-    neighbors, similarities = load_graph(REPRESENTATION, ids)
+def pair_edges(
+    ids: list[str], chunks: ChunkVectors, chosen: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Return the edges `chosen` with the texts of their chunk pairs, read from the database.
+
+    Each edge names its ends by rows of `ids` as "a" and "b" and may carry more fields. The
+    result names them by thesis id.
+    """
     candidates, _ = find_nearest(load_vectors("chunk-mean", ids), CANDIDATES)
-    edges = []
-    for a in choose_samples(theses, chunks):
-        for rank in range(EDGES_PER_SAMPLE):
-            b = int(neighbors[a, rank])
-            rows = select_pairs(chunks, a, b, candidates[a])
-            edges.append(
-                {
-                    "a": a,
-                    "b": b,
-                    "rank": rank + 1,
-                    "rows": rows,
-                    "similarity": round(float(similarities[a, rank]), 4),
-                }
-            )
+    rows = [select_pairs(chunks, edge["a"], edge["b"], candidates[edge["a"]]) for edge in chosen]
     chunk_ids = sorted(
-        {int(chunks.chunk_ids[row]) for edge in edges for pair in edge["rows"] for row in pair[:2]}
+        {int(chunks.chunk_ids[row]) for edge_rows in rows for pair in edge_rows for row in pair[:2]}
     )
     texts = read_chunk_texts(connect_dev(), chunk_ids)
     sizes = np.diff(chunks.starts)
     result = []
-    for edge in edges:
+    for edge, edge_rows in zip(chosen, rows, strict=True):
         pairs = []
-        for a_row, b_row, cosine in edge.pop("rows"):
+        for a_row, b_row, cosine in edge_rows:
             a_position, a_text = texts[int(chunks.chunk_ids[a_row])]
             b_position, b_text = texts[int(chunks.chunk_ids[b_row])]
             pairs.append(
@@ -173,36 +165,55 @@ def build_edge_pairs(theses: list[Thesis]) -> dict[str, Any]:
                     "b_text": b_text,
                 }
             )
-        a, b = edge.pop("a"), edge.pop("b")
+        a, b = edge["a"], edge["b"]
         result.append(
             {
+                **edge,
                 "a": ids[a],
                 "b": ids[b],
-                **edge,
                 "a_chunks": int(sizes[a]),
                 "b_chunks": int(sizes[b]),
                 "pairs": pairs,
             }
         )
-    return {"settings": SETTINGS, "edges": result}
+    return result
 
 
-def load_edge_pairs(theses: list[Thesis]) -> dict[str, Any]:
-    """Return the stored sample edges, or build them when they may be out of date.
+def build_edge_pairs(theses: list[Thesis]) -> list[dict[str, Any]]:
+    """Return the edges of the sample theses with the texts of their chunk pairs."""
+    ids = [thesis.thesis_id for thesis in theses]
+    chunks = load_chunk_vectors(ids)
+    neighbors, similarities = load_graph(REPRESENTATION, ids)
+    chosen = [
+        {
+            "a": a,
+            "b": int(neighbors[a, rank]),
+            "rank": rank + 1,
+            "similarity": round(float(similarities[a, rank]), 4),
+        }
+        for a in choose_samples(theses, chunks)
+        for rank in range(EDGES_PER_SAMPLE)
+    ]
+    return pair_edges(ids, chunks, chosen)
 
-    They are out of date when the settings changed or when a file they come from is newer:
-    the theses, the vectors and the graph of the representation, or the chunk vectors.
+
+def load_or_build(
+    path: Path, key: Any, build: Callable[[], list[dict[str, Any]]]
+) -> list[dict[str, Any]]:
+    """Return the edges with chunk pairs that `path` holds under `key`, or build and store them.
+
+    They are built again when `key` changed or when a file they come from is newer: the
+    theses, the vectors and the graph of the representation, or the chunk vectors.
     """
     sources = (THESES_FILE, vectors_file("chunk-mean"), graph_file(REPRESENTATION), CHUNKS_FILE)
-    if PAIRS_FILE.exists() and all(
-        PAIRS_FILE.stat().st_mtime > source.stat().st_mtime for source in sources
-    ):
-        stored = json.loads(PAIRS_FILE.read_text(encoding="utf-8"))
-        if stored.get("settings") == SETTINGS:
-            return stored
-    built = build_edge_pairs(theses)
-    PAIRS_FILE.write_text(json.dumps(built, ensure_ascii=False, indent=1), encoding="utf-8")
-    return built
+    if path.exists() and all(path.stat().st_mtime > source.stat().st_mtime for source in sources):
+        stored = json.loads(path.read_text(encoding="utf-8"))
+        if stored.get("settings") == key:
+            return stored["edges"]
+    edges = build()
+    stored = {"settings": key, "edges": edges}
+    path.write_text(json.dumps(stored, ensure_ascii=False, indent=1), encoding="utf-8")
+    return edges
 
 
 def explain_prompt(pairs: list[dict[str, Any]]) -> str:
@@ -316,7 +327,7 @@ def summarize(edges: list[dict[str, Any]]) -> dict[str, Any]:
 
 def main() -> int:
     theses = read_theses()
-    edges = load_edge_pairs(theses)["edges"]
+    edges = load_or_build(PAIRS_FILE, SETTINGS, lambda: build_edge_pairs(theses))
     explain(edges)
     summary = summarize(edges)
     output = {"model": MODEL, "representation": REPRESENTATION, "summary": summary, "edges": edges}

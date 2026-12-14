@@ -99,7 +99,8 @@ def ask(
     """A parsed JSON answer that passes ``is_valid``, read from disk when it was saved before.
 
     Raises SystemExit when the model gives no valid answer in ``ATTEMPTS`` tries, so a
-    prototype never shows a made-up fallback in place of the model's answer. The extra
+    prototype never shows a made-up fallback in place of the model's answer. Each rejected
+    answer goes to ``rejected/`` in ``folder`` and is never read back. The extra
     fields in the file are those of the run that asked first.
     """
     path = answer_file(folder, system, prompt)
@@ -112,25 +113,40 @@ def ask(
         response = _complete(client, messages)
         content = response.choices[0].message.content or ""
         parsed = parse_json(content)
+        record = {
+            "requested_model": MODEL,
+            "model": response.model,
+            "created": datetime.now(UTC).isoformat(timespec="seconds"),
+            "attempt": attempt,
+            "finish_reason": response.choices[0].finish_reason,
+            **extra,
+            "system": system,
+            "prompt": prompt,
+            "content": content,
+            "parsed": parsed,
+        }
         if parsed is not None and is_valid(parsed):
-            record = {
-                "requested_model": MODEL,
-                "model": response.model,
-                "created": datetime.now(UTC).isoformat(timespec="seconds"),
-                "attempt": attempt,
-                **extra,
-                "system": system,
-                "prompt": prompt,
-                "content": content,
-                "parsed": parsed,
-            }
-            folder.mkdir(parents=True, exist_ok=True)
-            # A run stopped in the middle of a write leaves no broken file behind.
-            partial = path.with_suffix(".partial")
-            partial.write_text(json.dumps(record, ensure_ascii=False, indent=1), encoding="utf-8")
-            partial.replace(path)
+            _save(path, record)
             return parsed
+        # A rejected answer is an output of the model too, and it shows why a prompt fails.
+        _save(_free_path(folder / "rejected", path.stem), record)
     raise SystemExit(f"no valid answer after {ATTEMPTS} attempts to this prompt:\n{prompt}")
+
+
+def _free_path(folder: Path, stem: str) -> Path:
+    """Return the first `<stem>-<n>.json` in `folder` that is free, so none is overwritten."""
+    number = 1
+    while (folder / f"{stem}-{number}.json").exists():
+        number += 1
+    return folder / f"{stem}-{number}.json"
+
+
+def _save(path: Path, record: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # A run stopped in the middle of a write leaves no broken file behind.
+    partial = path.with_suffix(".partial")
+    partial.write_text(json.dumps(record, ensure_ascii=False, indent=1), encoding="utf-8")
+    partial.replace(path)
 
 
 def ask_all(
