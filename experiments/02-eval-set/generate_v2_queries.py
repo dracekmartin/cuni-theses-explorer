@@ -74,6 +74,9 @@ from generate_queries import (
     title_queries,
 )
 
+from explorer.catalog.versions import unescape_metadata
+from explorer.domain import MetadataValue
+
 TEST_TARGETS = 200
 TEST_QUOTAS = {"cs": 100, "en": 60, "sk": 40}
 TEST_FACULTY_CAP = 20
@@ -120,12 +123,24 @@ def squeezed(text: str) -> str:
     return " ".join(plain.split())
 
 
+def same_prompt(kept: str | None, prompt: str) -> bool:
+    """Whether a kept answer was asked with this prompt.
+
+    The prompts of v2 come from its own files and match exactly. The catalog of the whole
+    university now stores the metadata with the HTML entities decoded by `unescape_metadata`,
+    so a prompt that v3 kept from before may differ from the current one by them alone.
+    """
+    if kept is None:
+        return False
+    return prompt in (kept, unescape_metadata([MetadataValue("", kept, None)])[0].value)
+
+
 def ask_checked(client: Any, prompt: str, path: Path, check: Callable[[Any], bool]) -> Any:
     """One LLM answer that passes `check`, kept on disk with its prompt. A kept answer
-    counts only for the same prompt."""
+    counts only for the same prompt, as `same_prompt` compares them."""
     if path.exists():
         cached = json.loads(path.read_text(encoding="utf-8"))
-        if cached.get("prompt") == prompt and check(cached.get("parsed")):
+        if same_prompt(cached.get("prompt"), prompt) and check(cached.get("parsed")):
             return cached["parsed"]
     system = (PROMPTS_DIR / "system.txt").read_text(encoding="utf-8").strip()
     for attempt in range(ATTEMPTS):

@@ -20,9 +20,10 @@ prompts get what they got in v2.
 
 Once every new target has its text, the script checks the queries against the corpus of v3
 (corpus_v3.py) and writes them. A new target gets the first candidate term that no other text
-of the corpus holds, under the other rules of v2. The targets of v2 keep their queries, but
-an exact query stays only if no other text of the corpus holds its term, since a second
-thesis with the term would be a second right answer. A target that build_v3_targets.py
+of the corpus holds, under the other rules of v2. The targets of v2 keep their queries, with
+title queries made from the titles in the catalog of v3. An exact query stays only if no
+other text of the corpus holds its term, since a second thesis with the term would be
+a second right answer. A target that build_v3_targets.py
 replaced by the record that stands for its group keeps a detail query only if the text of
 that record holds its passage.
 
@@ -67,12 +68,21 @@ from common import (
     write_theses,
 )
 from corpus_v3 import find_corpus, find_holders, read_standing
-from generate_queries import API_BASE, LLM_DIR, WORKERS, about_prompt, load_api_key, text_of
+from generate_queries import (
+    API_BASE,
+    LLM_DIR,
+    WORKERS,
+    about_prompt,
+    load_api_key,
+    text_of,
+    title_queries,
+)
 from generate_v2_queries import (
     choose_exact,
     exact_queries,
     print_check,
     private_names,
+    same_prompt,
     squeezed,
     work,
 )
@@ -154,7 +164,7 @@ def kept_answer_fits(kind: str, record: dict[str, Any], thesis: Thesis, text: st
     """Whether a kept about or detail answer belongs to the target as it is now: an about
     answer to the prompt its metadata give, a detail answer to a passage its text holds."""
     if kind == "about":
-        return record.get("prompt") == about_prompt(thesis)
+        return same_prompt(record.get("prompt"), about_prompt(thesis))
     passage = record.get("passage") or ""
     return bool(passage) and passage in " ".join(text.split())
 
@@ -217,21 +227,26 @@ def read_v2_passage(target: Target) -> str:
 def carry_over(
     target: Target,
     queries: list[dict[str, Any]],
+    thesis: Thesis,
     term_holders: set[str],
     passage_held: bool,
-    language: str | None,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """The queries of a target of v2 that hold in v3, and why the others were left out.
 
-    An exact query stays only when its term stands in the text of the target and in no other
-    text of the corpus. A target replaced by the record that stands for its group keeps its
-    detail queries only when the text of that record holds their passage, and its queries
-    point at that record.
+    `thesis` is the target as the catalog of v3 has it, and the title queries are made again
+    from its titles, so they follow the catalog: a replaced target gets the titles of its
+    representative, and a title of v2 loses the HTML entities that the catalog no longer
+    stores. An exact query stays only
+    when its term stands in the text of the target and in no other text of the corpus.
+    A target replaced by the record that stands for its group keeps its detail queries only
+    when the text of that record holds their passage, and its queries point at that record.
     """
     replaced = target.handle != target.v2_handle
-    kept: list[dict[str, Any]] = []
+    kept = title_queries(target.number, thesis)
     reasons: list[str] = []
     for item in queries:
+        if item["type"] == "title":
+            continue
         if item["type"] == "exact" and term_holders != {target.handle}:
             others = len(term_holders - {target.handle})
             held = target.handle in term_holders
@@ -246,7 +261,7 @@ def carry_over(
             reasons.append(f"{item['id']}: the passage is not in the text of the representative")
             continue
         kept.append(
-            {**item, "target": target.handle, "target_lang": language} if replaced else item
+            {**item, "target": thesis.handle, "target_lang": thesis.language} if replaced else item
         )
     return kept, reasons
 
@@ -295,9 +310,9 @@ def write_queries(deployment: Deployment, found: NewTargets, results: list[dict[
         kept, reasons = carry_over(
             target,
             v2_queries[target.number],
+            to_thesis(entries[target.handle], SOURCE),
             holders.get(v2_terms.get(target.number, ""), set()),
             bool(passage) and passage in " ".join(text.split()),
-            entries[target.handle]["language"],
         )
         queries[target.part] += kept
         logs.append({**asdict(target), "left_out": reasons})

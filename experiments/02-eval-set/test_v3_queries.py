@@ -9,8 +9,11 @@ from typing import Any
 
 import generate_v3_queries
 import pytest
+from build_v1_corpus import to_thesis
 from build_v3_targets import Target
+from common import Thesis
 from generate_queries import about_prompt
+from generate_v2_queries import same_prompt
 from generate_v3_queries import carry_over, prepare, set_aside_stale, write_part
 from test_abstracts import CZECH, ENGLISH, thesis_text
 
@@ -63,6 +66,24 @@ def test_answers_that_no_longer_fit_the_target_are_set_aside(tmp_path: Path) -> 
     assert (tmp_path / "fake-1.about.json").exists()
 
 
+def test_answer_asked_before_the_catalog_decoded_html_entities_stays(tmp_path: Path) -> None:
+    text = thesis_text()
+    thesis = prepare({**entry(), "title": 'Pohyb "dětí"'}, text)
+    prompt = about_prompt(thesis)
+    kept = prompt.replace('"dětí"', "&quot;dětí&quot;")
+    assert kept != prompt
+    keep(tmp_path, "fake-1.about.json", {"prompt": kept})
+
+    assert set_aside_stale(thesis, text, tmp_path) == []
+
+
+def test_kept_prompt_counts_when_it_differs_only_by_entities_that_the_catalog_decodes() -> None:
+    assert same_prompt("Ross&amp;apos;s sport&regeneration", "Ross's sport&regeneration")
+    assert not same_prompt("Ross&apos;s sport&regeneration", "Ross's sport®eneration")
+    assert not same_prompt("an older prompt", "a newer prompt")
+    assert not same_prompt(None, "a prompt")
+
+
 def v2_queries(number: int, handle: str) -> list[dict[str, Any]]:
     return [
         {"id": f"ki-{number:04d}-{kind}-cs", "type": kind, "target": handle, "target_lang": "cs"}
@@ -70,12 +91,18 @@ def v2_queries(number: int, handle: str) -> list[dict[str, Any]]:
     ]
 
 
+def in_catalog(handle: str, lang: str = "cs", **titles: str) -> Thesis:
+    fields = {"title": "Pohyb dětí", "title_lang": lang, **titles}
+    return to_thesis({"handle": handle, "language": lang, **fields}, "v3")
+
+
 def test_exact_query_of_v2_stays_only_when_no_other_thesis_holds_its_term() -> None:
     target = Target("dev", 7, "fake-7", "fake-7")
+    queries, thesis = v2_queries(7, "fake-7"), in_catalog("fake-7")
 
-    alone, _ = carry_over(target, v2_queries(7, "fake-7"), {"fake-7"}, False, "cs")
-    shared, reasons = carry_over(target, v2_queries(7, "fake-7"), {"fake-7", "fake-8"}, False, "cs")
-    lost, _ = carry_over(target, v2_queries(7, "fake-7"), {"fake-8"}, False, "cs")
+    alone, _ = carry_over(target, queries, thesis, {"fake-7"}, False)
+    shared, reasons = carry_over(target, queries, thesis, {"fake-7", "fake-8"}, False)
+    lost, _ = carry_over(target, queries, thesis, {"fake-8"}, False)
 
     assert [item["type"] for item in alone] == ["title", "detail", "exact"]
     assert [item["type"] for item in shared] == ["title", "detail"]
@@ -85,15 +112,35 @@ def test_exact_query_of_v2_stays_only_when_no_other_thesis_holds_its_term() -> N
 
 def test_replaced_target_keeps_detail_only_when_the_representative_holds_the_passage() -> None:
     target = Target("test", 9, "fake-rigorous", "fake-master")
-    queries = v2_queries(9, "fake-master")
+    queries, thesis = v2_queries(9, "fake-master"), in_catalog("fake-rigorous", "en")
 
-    held, _ = carry_over(target, queries, {"fake-rigorous"}, True, "en")
-    missing, reasons = carry_over(target, queries, {"fake-rigorous"}, False, "en")
+    held, _ = carry_over(target, queries, thesis, {"fake-rigorous"}, True)
+    missing, reasons = carry_over(target, queries, thesis, {"fake-rigorous"}, False)
 
     assert [item["type"] for item in held] == ["title", "detail", "exact"]
     assert {(item["target"], item["target_lang"]) for item in held} == {("fake-rigorous", "en")}
     assert [item["type"] for item in missing] == ["title", "exact"]
     assert reasons == ["ki-0009-detail-cs: the passage is not in the text of the representative"]
+
+
+def test_title_queries_of_v2_take_the_titles_of_the_catalog_of_v3() -> None:
+    target = Target("test", 9, "fake-rigorous", "fake-master")
+    queries = v2_queries(9, "fake-master")
+    queries[0]["text"] = "Pohyb &quot;dětí&quot;"
+    thesis = in_catalog(
+        "fake-rigorous",
+        title="Pohyb „dětí“",
+        title_translated="Children's movement",
+        title_translated_lang="en",
+    )
+
+    kept, _ = carry_over(target, queries, thesis, {"fake-rigorous"}, True)
+
+    titles = [(item["id"], item["text"]) for item in kept if item["type"] == "title"]
+    assert titles == [
+        ("ki-0009-title-cs", "Pohyb „dětí“"),
+        ("ki-0009-title-en", "Children's movement"),
+    ]
 
 
 def test_written_part_keeps_its_topics_with_their_judgments(

@@ -234,7 +234,9 @@ about three hours.
 158,091 theses: the public records that stand for their group and have a stored text. The
 targets of v2 lost 51 of their 164 `exact` queries, because the term stands in one or two
 other theses of the corpus. 8 of the 18 replaced targets lost both `detail` queries,
-because the text of the representative does not hold the passage. The new targets got 1,521 queries, 53 of them `exact` for 52 targets.
+because the text of the representative does not hold the passage. The title queries take
+the titles of the catalog, which no longer stores HTML entities such as `&quot;`, and two
+replaced targets got the titles of their representative. The new targets got 1,521 queries, 53 of them `exact` for 52 targets.
 Of their 790 candidate terms, 666 stand in another thesis. `dev` has 1,540 known-item
 queries, `test` has 3,052.
 
