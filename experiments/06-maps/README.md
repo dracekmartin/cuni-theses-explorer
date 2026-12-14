@@ -146,6 +146,47 @@ that both roles share. One of the 150 pairs is a title page with the name of the
 supervisor. Its PDF text reads "Podkování" for "Poděkování", so the net for
 acknowledgements missed it, and the aspect built on it failed the check.
 
+## Bridges between faculties
+
+`data/06-maps/bridges.html` is one file of 2.8 MB that opens without a server and without
+the internet. It shows a matrix of the 17 faculties. An edge joins two theses when one is
+among the 10 nearest of the other by `chunk-mean`. Of the 38,460 edges, 16,992 (44 %)
+join two faculties, and their median cosine of 0.878 is close to the 0.884 of the edges
+inside a faculty. A cell holds the number of edges between two faculties. Its color
+compares the number with the one expected if the edges between faculties were joined at
+random, each faculty keeping its own number of them. The diagonal holds the share of the
+edges of the theses of a faculty that lead to a thesis of the same faculty: 84 % at the
+Faculty of Mathematics and Physics, 80 % at the Faculty of Law, 20 % at the Hussite
+Theological Faculty. Clustering of the ratios orders the faculties, so the science, the
+medical, the theological and the humanities and social faculties form blocks. 127 of the
+136 pairs of faculties have at least one edge. The strongest bridges join faculties of
+one field, such as the 3rd Faculty of Medicine and the Faculty of Medicine in Hradec
+Králové (244 edges, 7.3 times the expected). Others join fields: 449 edges between the
+Faculty of Physical Education and Sport and the 1st Faculty of Medicine, 2.7 times the
+expected, whose largest topics are physiotherapy and rehabilitation.
+
+A click on a cell lists the pairs of map topics that its edges join, with the theses, and
+shows one edge explained as in `explain_edges.py`. The edge comes from the most common
+pair of topics with a topic at both ends, and its similarity is the closest to the median
+of the cell. No edge is chosen for being the most similar and no list is ordered by
+similarity, because the most similar pairs may be copies or two theses of one author. In
+the 94 cells with at least 20 edges, the explained edge is more similar than half of the
+edges of its cell at the median and than 89 % at most. The 127 edges brought 635 chunk
+pairs with cosines from 0.50 to 0.89. `gpt-oss-120b` named 460 aspects, and 230 of them
+(50 %) held for both theses, close to the 62 of 115 of the sample edges. No aspect held
+for 17 edges, and the rare bridges are more often noise: 4 of the 13 cells with at most
+three edges have no held aspect, against 3 of the 43 cells with 100 edges or more. The
+only edge between the 2nd Faculty of Medicine and the Faculty of Social Sciences joins a
+thesis on the chemoresistance of childhood tumors with an analysis of genres on Czech
+YouTube. The model claimed four aspects about YouTube videos for both, and the check
+rejected all four, because the passages of the first thesis do not carry them. Other rare
+bridges hold. The only edge between the Faculty of Medicine in Hradec Králové and the
+Faculty of Law joins a thesis on the attitude of pregnant women to vaccination with a
+comparison of the laws on compulsory vaccination of children. Three of its four aspects
+held, among them that both cite act 258/2000 Coll. The answers are in the same folders as
+those of the sample edges. The page and `data/06-maps/bridges.json` hold passages of the
+theses, so they stay in `data/` too.
+
 ## Reproduce
 
 From the repository root, with the dev database running and its password in
@@ -158,14 +199,17 @@ uv run python experiments/06-maps/compare_neighbors.py
 uv run python experiments/06-maps/topic_map.py
 uv run python experiments/06-maps/explain_edges.py
 uv run python experiments/06-maps/neighborhood.py
+uv run python experiments/06-maps/bridges.py
 ```
 
 The outputs, three examples with the titles of the neighbors included, are in
 `data/06-maps/`. `topic_map.py` and `neighborhood.py` need no database, and
-`explain_edges.py` reads only the texts of the chunks of its pairs. A rerun reads the
-saved answers of the LLM and sends no request while the topics and the pairs stay the
-same. `neighborhood.py` downloads the two libraries of the page once into
-`data/06-maps/vendor/`. On Windows `topic_map.py` needs `PYTHONUTF8=1` the first time,
+`explain_edges.py` and `bridges.py` read only the texts of the chunks of their pairs. A
+rerun reads the saved answers of the LLM and sends no request while the topics and the
+pairs stay the same. An answer that fails its check, such as one with five aspects, is
+asked again and kept in a folder `rejected/`. After three such answers to one prompt the
+script stops, and a rerun goes on from the saved answers. `neighborhood.py` downloads the
+two libraries of the page once into `data/06-maps/vendor/`. On Windows `topic_map.py` needs `PYTHONUTF8=1` the first time,
 when datamapplot downloads its scripts and prints marks the console cannot show.
 
 ## Acknowledgement
