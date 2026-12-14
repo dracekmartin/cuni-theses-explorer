@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterable, Iterator
+from pathlib import Path
 from typing import Any
 
 from common import REPO_ROOT, short_lang
@@ -145,6 +146,13 @@ def read_text(deployment: Deployment, entry: dict[str, Any]) -> str | None:
     """The body text that `extract` stored for the current version, None while it is missing."""
     storage = TextStorage(deployment.require_files())
     return storage.read(ThesisId(entry["handle"]), Version(entry["version"]))
+
+
+def text_path(deployment: Deployment, entry: dict[str, Any]) -> Path:
+    """The gzip file where `extract` stores the text of the current version, which may not
+    exist yet."""
+    storage = TextStorage(deployment.require_files())
+    return storage.path_of(ThesisId(entry["handle"]), Version(entry["version"]))
 
 
 def is_public(entry: dict[str, Any]) -> bool:

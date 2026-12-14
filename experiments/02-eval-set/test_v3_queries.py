@@ -1,4 +1,5 @@
-"""The records of the new targets of v3 and their kept LLM answers, on a text written by hand."""
+"""The records of the new targets of v3, their kept LLM answers, the queries kept from v2 and
+the written files of a part, on data written by hand."""
 
 from __future__ import annotations
 
@@ -6,8 +7,11 @@ import json
 from pathlib import Path
 from typing import Any
 
+import generate_v3_queries
+import pytest
+from build_v3_targets import Target
 from generate_queries import about_prompt
-from generate_v3_queries import prepare, set_aside_stale
+from generate_v3_queries import carry_over, prepare, set_aside_stale, write_part
 from test_abstracts import CZECH, ENGLISH, thesis_text
 
 
@@ -57,3 +61,62 @@ def test_answers_that_no_longer_fit_the_target_are_set_aside(tmp_path: Path) -> 
 
     assert [path.name.split(".stale-")[0] for path in moved] == ["fake-1.detail"]
     assert (tmp_path / "fake-1.about.json").exists()
+
+
+def v2_queries(number: int, handle: str) -> list[dict[str, Any]]:
+    return [
+        {"id": f"ki-{number:04d}-{kind}-cs", "type": kind, "target": handle, "target_lang": "cs"}
+        for kind in ("title", "detail", "exact")
+    ]
+
+
+def test_exact_query_of_v2_stays_only_when_no_other_thesis_holds_its_term() -> None:
+    target = Target("dev", 7, "fake-7", "fake-7")
+
+    alone, _ = carry_over(target, v2_queries(7, "fake-7"), {"fake-7"}, False, "cs")
+    shared, reasons = carry_over(target, v2_queries(7, "fake-7"), {"fake-7", "fake-8"}, False, "cs")
+    lost, _ = carry_over(target, v2_queries(7, "fake-7"), {"fake-8"}, False, "cs")
+
+    assert [item["type"] for item in alone] == ["title", "detail", "exact"]
+    assert [item["type"] for item in shared] == ["title", "detail"]
+    assert reasons == ["ki-0007-exact-cs: the term is in 1 other theses of the corpus"]
+    assert [item["type"] for item in lost] == ["title", "detail"]
+
+
+def test_replaced_target_keeps_detail_only_when_the_representative_holds_the_passage() -> None:
+    target = Target("test", 9, "fake-rigorous", "fake-master")
+    queries = v2_queries(9, "fake-master")
+
+    held, _ = carry_over(target, queries, {"fake-rigorous"}, True, "en")
+    missing, reasons = carry_over(target, queries, {"fake-rigorous"}, False, "en")
+
+    assert [item["type"] for item in held] == ["title", "detail", "exact"]
+    assert {(item["target"], item["target_lang"]) for item in held} == {("fake-rigorous", "en")}
+    assert [item["type"] for item in missing] == ["title", "exact"]
+    assert reasons == ["ki-0009-detail-cs: the passage is not in the text of the representative"]
+
+
+def test_written_part_keeps_its_topics_with_their_judgments(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(generate_v3_queries, "EVAL_DIR", tmp_path)
+    folder = tmp_path / "dev"
+    folder.mkdir()
+    topic = {"id": "t-01-cs", "type": "topic", "target": None}
+    old = {"id": "ki-0001-title-cs", "type": "title", "target": "fake-old"}
+    rows = [old, topic]
+    (folder / "queries.jsonl").write_text("".join(f"{json.dumps(row)}\n" for row in rows))
+    (folder / "qrels.txt").write_text(
+        "ki-0001-title-cs 0 fake-old 2\nt-01-cs 0 fake-3 2\nt-01-cs 0 fake-4 0\n"
+    )
+    new = {"id": "ki-0001-title-cs", "type": "title", "target": "fake-new"}
+
+    write_part("dev", [new])
+
+    queries = [json.loads(line) for line in (folder / "queries.jsonl").read_text().splitlines()]
+    assert queries == [new, topic]
+    assert (folder / "qrels.txt").read_text().splitlines() == [
+        "t-01-cs 0 fake-3 2",
+        "t-01-cs 0 fake-4 0",
+        "ki-0001-title-cs 0 fake-new 2",
+    ]
