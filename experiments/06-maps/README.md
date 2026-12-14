@@ -187,6 +187,41 @@ held, among them that both cite act 258/2000 Coll. The answers are in the same f
 those of the sample edges. The page and `data/06-maps/bridges.json` hold passages of the
 theses, so they stay in `data/` too.
 
+## Theses in other languages
+
+`data/06-maps/language-map.png` shows map v1 with each thesis colored by its language,
+which is the language of its title in DSpace. Of the 5,010 theses, 4,338 are in Czech, 489
+in English, 142 in Slovak and 41 in other languages. Most theses in English come from the
+Faculty of Mathematics and Physics (116), the Faculty of Social Sciences (110) and the
+Faculty of Science (103), and they gather in those parts of the map. Of the 10 nearest
+theses of an English thesis by `chunk-mean`, 47 % are in English. If the languages were
+shuffled among the theses of each topic of map v1, while each English thesis kept its own,
+31 % would be expected, and 19 % for a shuffle within each faculty. The topics come from
+the same vectors, so if they split by language, the comparison within topics hides part of
+the effect. The title with the abstract gives 46 % against 26 %, and the chunk pairs 52 %
+against 30 %. Slovak theses gather a little: 79 of the 1,420 neighbors of Slovak theses
+are Slovak (5.6 %), against 61 (4.3 %) expected within topics. BGE-M3 mostly puts them
+among the Czech theses on the same topic.
+
+The right half of the figure tests the model without the help of topics. 3,758 theses in
+Czech or English have a Czech and an English abstract. 87 others were left out because
+DSpace keeps one text under both languages (59) or a text under the tag of the other
+language (28). A sample of 250 theses in Czech and 250 in English was embedded with both
+abstracts, which took about 12 minutes on the CPU. Each of the 1,000 abstracts looked for
+its nearest among the other 999. For 98.6 % of them the nearest is the other abstract of
+the same thesis, with a median cosine of 0.864 against 0.623 for the nearest abstract of
+another thesis. Language shows in the next neighbors. Every thesis is in the pool in both
+languages, so a model blind to language would find half of the next 10 abstracts in the
+other language. A Czech abstract finds 59 % of them in Czech, and an English abstract 77 %
+in English. Against the 10 nearest theses, at the median, a Czech abstract is 0.009 more
+similar to their Czech abstracts than to their English ones, and an English abstract 0.031
+more similar to their English ones. The nearest abstract of another thesis has a median
+cosine of 0.623 and the 10th nearest 0.559, so for an English text the language is worth
+half of that gap. An English abstract prefers abstracts in English more than a Czech
+abstract prefers Czech ones. Queries are shorter than abstracts, and the figure does not
+show whether the same holds for them. The sample with its abstracts, the vectors and the
+numbers are in `data/06-maps/` next to the figure.
+
 ## Reproduce
 
 From the repository root, with the dev database running and its password in
@@ -200,6 +235,7 @@ uv run python experiments/06-maps/topic_map.py
 uv run python experiments/06-maps/explain_edges.py
 uv run python experiments/06-maps/neighborhood.py
 uv run python experiments/06-maps/bridges.py
+uv run python experiments/06-maps/language_map.py
 ```
 
 The outputs, three examples with the titles of the neighbors included, are in
@@ -209,8 +245,10 @@ rerun reads the saved answers of the LLM and sends no request while the topics a
 pairs stay the same. An answer that fails its check, such as one with five aspects, is
 asked again and kept in a folder `rejected/`. After three such answers to one prompt the
 script stops, and a rerun goes on from the saved answers. `neighborhood.py` downloads the
-two libraries of the page once into `data/06-maps/vendor/`. On Windows `topic_map.py` needs `PYTHONUTF8=1` the first time,
-when datamapplot downloads its scripts and prints marks the console cannot show.
+two libraries of the page once into `data/06-maps/vendor/`. On Windows `topic_map.py` needs
+`PYTHONUTF8=1` the first time, when datamapplot downloads its scripts and prints marks the
+console cannot show. `language_map.py` reads the database only to choose its sample of
+abstracts, and embeds them only when the stored vectors are for another sample.
 
 ## Acknowledgement
 

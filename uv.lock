@@ -43,6 +43,7 @@ experiments = [
     { name = "explorer-models-local", extras = ["cpu"], marker = "sys_platform == 'linux'", editable = "libs/explorer-models-local" },
     { name = "explorer-models-local", extras = ["cu126"], marker = "sys_platform == 'win32'", editable = "libs/explorer-models-local" },
     { name = "hdbscan", specifier = "==0.8.44" },
+    { name = "matplotlib", specifier = "==3.11.2" },
     { name = "numpy", specifier = "==2.5.3" },
     { name = "openai", specifier = "==3.19.2" },
     { name = "pandas", specifier = "==2.3.3" },

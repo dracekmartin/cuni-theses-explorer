@@ -189,6 +189,7 @@ experiments = [
     "scikit-learn==1.9.1",
     "pandas==2.3.3",
     "hdbscan==0.8.44",
+    "matplotlib==3.11.2",
 ]
 
 # Layers inside explorer, following the architecture. deptry checks the dependencies between
