@@ -11,7 +11,7 @@ answered before code goes into `apps/` or `libs/`. Every README follows
 | [03-search-setups](03-search-setups/README.md) | Which embedding model and which extra steps (a metadata chunk, reranking) improve on the setup of experiment 01? | done, 2026-09-24 |
 | [04-full-harvest](04-full-harvest/README.md) | Can the metadata and body texts of all theses be harvested in one unattended run, and how many theses have a usable text? | done, 2026-10-12 |
 | [05-search-v1](05-search-v1/README.md) | Do the findings of experiment 03 hold on 5,000 theses of the whole university, how does the search of DSpace compare, and which further steps help? | done, 2026-10-13 |
-| [07-overview](07-overview/README.md) | Can the overview of the design answer a question with a short summary backed by concrete theses, and stop when the repository has nothing to say? | prototype done, 2026-12-13: 12 of 15 queries answered, the LLM verifier too lenient on a reading of two overviews, a check of its grades by a person postponed |
+| [07-overview](07-overview/README.md) | Can the overview of the design answer a question with a short summary backed by concrete theses, and stop when the repository has nothing to say? | prototype done, 2026-12-13: 15 of 20 queries answered, faults that the verifier and the gates let through in all six overviews read against their chunks, a check of the grades by a person postponed |
 
 ## Comparing experiments
 
