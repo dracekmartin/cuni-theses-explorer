@@ -230,4 +230,12 @@ Counting the exact terms in all texts takes tens of minutes. The judge grades 4,
 pairs at most in about 70 minutes (v2 judged 1,154 in 17). Grading 150 pairs takes a person
 about three hours.
 
+`generate_v3_queries.py` wrote the known-item queries of v3 on 2026-12-14, over a corpus of
+158,091 theses: the public records that stand for their group and have a stored text. The
+targets of v2 lost 51 of their 164 `exact` queries, because the term stands in one or two
+other theses of the corpus. 8 of the 18 replaced targets lost both `detail` queries,
+because the text of the representative does not hold the passage. The new targets got 1,521 queries, 53 of them `exact` for 52 targets.
+Of their 790 candidate terms, 666 stand in another thesis. `dev` has 1,540 known-item
+queries, `test` has 3,052.
+
 Thanks to e-INFRA CZ (ID:90254) for the LLM service.
