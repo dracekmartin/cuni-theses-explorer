@@ -5,10 +5,12 @@ from datetime import datetime, timedelta
 
 import pytest
 from psycopg import DataError
+from psycopg.types.json import Jsonb
 
 from explorer.catalog.access import current_access
 from explorer.catalog.runs import Outcome, finish_run, start_run
 from explorer.catalog.sync import synchronize
+from explorer.catalog.versions import decode_files, hash_content
 from explorer.db.connection import DatabaseConfig, connect
 from explorer.domain import (
     AccessStatus,
@@ -27,6 +29,7 @@ from explorer.testing.fake_dspace import (
     FakeDspace,
     fake_thesis,
 )
+from explorer.testing.records import build_record
 
 pytestmark = pytest.mark.db
 
@@ -193,7 +196,46 @@ def test_changed_metadata_makes_a_new_version(database: DatabaseConfig) -> None:
     assert access == {ThesisId("fake-0001"): ThesisAccess(Version(2), AccessStatus.PUBLIC)}
 
 
-def test_changed_text_file_makes_a_new_version(database: DatabaseConfig) -> None:
+_ESCAPED_TITLE = "&quot;Zelená&quot; střecha &amp;amp; město"
+
+
+def test_record_with_html_entities_is_stored_with_characters(database: DatabaseConfig) -> None:
+    _sync(database, FakeDspace([replace(fake_thesis(1), title=_ESCAPED_TITLE)]))
+    with connect(database, TEST_PASSWORD) as connection:
+        row = connection.execute("SELECT title, metadata FROM catalog.versions").fetchone()
+    assert row is not None
+    assert row[0] == '"Zelená" střecha & město'
+    assert ["dc.title", '"Zelená" střecha & město', "cs_CZ"] in row[1]
+
+
+def test_version_stored_with_entities_is_rewritten_and_the_harvest_keeps_it(
+    database: DatabaseConfig,
+) -> None:
+    fake = FakeDspace([replace(fake_thesis(1), title=_ESCAPED_TITLE), fake_thesis(2)])
+    _sync(database, fake)
+    _, unescaped = _state(database)
+    # The version as a harvest stored it before 2026-12-14: the title and its hash with the
+    # entities of DSpace.
+    with connect(database, TEST_PASSWORD) as connection:
+        row = connection.execute(
+            "SELECT metadata, files FROM catalog.versions WHERE thesis_id = 'fake-0001'"
+        ).fetchone()
+        assert row is not None
+        metadata = [
+            (field, _ESCAPED_TITLE if field == "dc.title" else value, language)
+            for field, value, language in row[0]
+        ]
+        escaped = build_record(*metadata, files=tuple(decode_files(row[1])))
+        connection.execute(
+            "UPDATE catalog.versions SET title = %s, metadata = %s, content_hash = %s"
+            " WHERE thesis_id = 'fake-0001'",
+            (_ESCAPED_TITLE, Jsonb(metadata), hash_content(escaped)),
+        )
+    _, counts = _sync(database, fake, full=True)
+    assert counts["unescaped_versions"] == 1
+    assert counts["records"] == 2
+    assert counts["new_versions"] == 0
+    assert _state(database)[1] == unescaped
     fake = _corpus()
     _sync(database, fake)
     fake.now = START + timedelta(hours=1)

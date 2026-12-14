@@ -610,6 +610,17 @@ where DSpace publishes it.
 - The catalog compares the content of a record and records a new version only when the
   metadata or the files differ. The fields of access do not count, a change of access
   changes the access status of the current version.
+- DSpace UK keeps HTML entities in metadata values, such as `&quot;` for `"`. On
+  2026-12-14, 4,957 theses had them, mostly in titles, abstracts and keywords, and 72
+  values were escaped twice. The synchronization stores every value with characters
+  instead, unescaped until it stops changing, and computes the content hash from these
+  values. A name counts as an entity only with its semicolon, because `html.unescape`
+  alone turned "sport&regeneration" in an abstract into "sport®eneration". DSpace UK
+  splits keywords at semicolons, also at the one that ends an entity, so `&amp`, `&apos`,
+  `&gt`, `&lt` and `&quot` at the end of a value are unescaped too. A version stored
+  before the synchronization unescaped the values still holds the entities, so each run
+  first rewrites such versions in place with the new hash, and the harvest then finds
+  their content unchanged.
 
 DSpace UK does not version its records. An erratum is one more file next to the text, and
 the text itself stays. A version in the catalog is therefore the state of the metadata
@@ -687,10 +698,10 @@ scope of the first version).
 - Where the text file is missing or empty and the PDF is public, the extractor reads the
   PDF itself. PDFs are downloaded only for these theses and kept in file storage. Scans
   without a text layer would need OCR, a later extractor behind the same interface.
-- Abstracts from the metadata are cleaned of HTML entities and of headers copied from the
-  PDF. Half of them are cut at about 1,320 characters and some theses have none, so the
-  extractor takes the abstract from the text where the metadata abstract is missing or
-  cut.
+- Abstracts from the metadata come without HTML entities from the catalog and are cleaned
+  of headers copied from the PDF. Half of them are cut at about 1,320 characters and some
+  theses have none, so the extractor takes the abstract from the text where the metadata
+  abstract is missing or cut.
 - A chunking says how the texts or the metadata of versions become chunks. The core
   starts with chunks of up to 1,000 characters, as in the experiments, and the evaluation
   decides the final size. Each chunk records its thesis, version, position and source
@@ -738,7 +749,10 @@ left out. Over the 5,029 theses of evaluation set v1, 5,018 get the chunks of ex
 corpus file. `explorer-batch chunk` takes the metadata from the catalog and needs no
 `extract`. `explorer.catalog.texts.list_metadata_versions` names the current version of
 every thesis in scope that is not withdrawn, a thesis with a locked text included. The
-chunks of a version never change, because changed metadata make a new version.
+chunks of a version never change, because changed metadata make a new version. The one
+exception is a version that the synchronization rewrote without HTML entities: the
+chunker does not see the change, so metadata chunks made from it before keep the
+entities until their schema is made again, and so do the index builds over these chunks.
 
 #### Index builds
 

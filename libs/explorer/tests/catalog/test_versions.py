@@ -10,6 +10,7 @@ from explorer.catalog.versions import (
     encode_files,
     encode_metadata,
     hash_content,
+    unescape_metadata,
 )
 from explorer.domain import MetadataValue, ThesisFile
 from explorer.testing.records import BODY_PDF, BODY_TEXT, build_file, build_record
@@ -107,3 +108,49 @@ def test_no_field_of_a_file_has_a_default() -> None:
 def test_stored_metadata_reads_back_the_same_in_its_order(metadata: list[MetadataValue]) -> None:
     stored = json.loads(json.dumps(encode_metadata(metadata)))
     assert decode_metadata(stored) == tuple(metadata)
+
+
+def test_entities_become_characters_also_escaped_twice_and_a_bare_name_stays_text() -> None:
+    metadata = (
+        MetadataValue("dc.title", "&quot;Zelená&quot; střecha", "cs_CZ"),
+        MetadataValue("dc.description.abstract", "Novák &amp;amp; Svoboda, p &amp;lt; 0,05", None),
+        # DSpace UK splits keywords at semicolons, also at the one that ends an entity.
+        MetadataValue("dc.subject", "chůze &amp", "cs_CZ"),
+        MetadataValue("dc.subject", "teachers&apos", "en_US"),
+        MetadataValue("dc.title", "&#8220Zelená&#x201D; střecha", "cs_CZ"),
+        MetadataValue("dc.description.abstract", "Program pro R&D; přináší", None),
+        MetadataValue("dc.description.abstract", "Viz ?id=5&region=cz a sport&regenerace", None),
+    )
+    assert unescape_metadata(metadata) == (
+        MetadataValue("dc.title", '"Zelená" střecha', "cs_CZ"),
+        MetadataValue("dc.description.abstract", "Novák & Svoboda, p < 0,05", None),
+        MetadataValue("dc.subject", "chůze &", "cs_CZ"),
+        MetadataValue("dc.subject", "teachers'", "en_US"),
+        MetadataValue("dc.title", "\u201cZelená\u201d střecha", "cs_CZ"),
+        MetadataValue("dc.description.abstract", "Program pro R&D; přináší", None),
+        MetadataValue("dc.description.abstract", "Viz ?id=5&region=cz a sport&regenerace", None),
+    )
+
+
+_ESCAPED_TEXT = st.lists(
+    st.sampled_from(["&", "amp;", "quot;", "lt", "apos", "reg", ";", "#39", "#x26;", "a", " "]),
+    max_size=12,
+).map("".join)
+
+
+@given(
+    metadata=st.lists(
+        st.builds(
+            MetadataValue,
+            field=st.sampled_from(["dc.title", "dc.subject"]),
+            value=_ESCAPED_TEXT | st.text(max_size=12),
+            language=_OPTIONAL_TEXT,
+        ),
+        max_size=4,
+    )
+)
+def test_unescaped_metadata_stays_the_same_when_unescaped_again(
+    metadata: list[MetadataValue],
+) -> None:
+    once = unescape_metadata(metadata)
+    assert unescape_metadata(once) == once
