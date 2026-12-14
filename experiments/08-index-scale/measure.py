@@ -5,6 +5,9 @@ The variants:
   `ef_construction` of the grid, searched with each `ef_search`.
 - binary: HNSW over `binary_quantize(vector)::bit(1024)` by Hamming distance. The cosine of
   the full vectors orders the candidates that it finds.
+- diskann: the DiskANN index of pgvectorscale over the vectors cast to `vector(1024)`, which
+  is the only type it indexes. Its own rescoring reads the indexed column from the table and
+  fails on a cast. The rescoring is off, and the candidates are ordered as in binary.
 - theses-mean: the nearest theses by the mean vector of their chunks, then an exact search
   among the chunks of these theses only.
 - theses-text: the same with the vectors of the title and abstract of each thesis from
@@ -21,6 +24,7 @@ all its settings have metrics, so a stopped run continues with the build it did 
 Usage, from the root of the repository:
     uv run python experiments/08-index-scale/measure.py hnsw [--m 16] [--ef-construction 64]
     uv run python experiments/08-index-scale/measure.py binary
+    uv run python experiments/08-index-scale/measure.py diskann
     uv run python experiments/08-index-scale/measure.py theses-mean
     uv run python experiments/08-index-scale/measure.py theses-text
     uv run python experiments/08-index-scale/measure.py exact-db
@@ -60,7 +64,8 @@ from psycopg.rows import TupleRow
 HNSW_M = (16, 24, 32)
 HNSW_EF_CONSTRUCTION = (64, 128, 200)
 EF_SEARCH = (200, 400, 1000)
-BINARY_CANDIDATES = (400, 1000, 2000)
+# The candidates of binary and diskann, which the cosine of the full vectors orders.
+CANDIDATES = (400, 1000, 2000)
 THESES = (20, 50, 100, 200)
 WARM_UP = 100
 # An exact search reads every vector for each query, so a sample gives its time.
@@ -83,6 +88,13 @@ BINARY_SEARCH: LiteralString = (
     "SELECT chunk_id, thesis_id, 1 - (vector <=> %(q)s::halfvec) AS score FROM ("
     " SELECT chunk_id, thesis_id, vector FROM entries"
     " ORDER BY binary_quantize(vector)::bit(1024) <~> binary_quantize(%(q)s::halfvec)"
+    " LIMIT %(candidates)s) AS found"
+    " ORDER BY score DESC, chunk_id LIMIT %(depth)s"
+)
+DISKANN_SEARCH: LiteralString = (
+    "SELECT chunk_id, thesis_id, 1 - (vector <=> %(q)s::halfvec) AS score FROM ("
+    " SELECT chunk_id, thesis_id, vector FROM entries"
+    " ORDER BY vector::vector(1024) <=> %(q)s::vector(1024)"
     " LIMIT %(candidates)s) AS found"
     " ORDER BY score DESC, chunk_id LIMIT %(depth)s"
 )
@@ -332,7 +344,7 @@ def measure_hnsw(bench: Connection[TupleRow], m: int, ef_construction: int) -> N
 
 
 def measure_binary(bench: Connection[TupleRow]) -> None:
-    setups = {count: f"binary-c{count}" for count in BINARY_CANDIDATES}
+    setups = {count: f"binary-c{count}" for count in CANDIDATES}
     if all(is_measured(setup) for setup in setups.values()):
         return
     queries = load_queries()
@@ -357,6 +369,49 @@ def measure_binary(bench: Connection[TupleRow]) -> None:
         }
         description = f"HNSW over binary vectors, {count} candidates rescored by halfvec."
         record(setup, description, found, seconds, {**strategy, "candidates": count}, built)
+    drop_index(bench)
+
+
+def measure_diskann(bench: Connection[TupleRow]) -> None:
+    setups = {count: f"diskann-c{count}" for count in CANDIDATES}
+    if all(is_measured(setup) for setup in setups.values()):
+        return
+    queries = load_queries()
+    drop_index(bench)
+    bench.execute("CREATE EXTENSION IF NOT EXISTS vectorscale")
+    # One bit per dimension as in binary, with the threshold of each dimension at its mean.
+    statement = sql.SQL(
+        "CREATE INDEX {} ON entries USING diskann ((vector::vector(1024)) vector_cosine_ops)"
+        " WITH (storage_layout = memory_optimized, num_bits_per_dimension = 1,"
+        " num_neighbors = 50, search_list_size = 100, max_alpha = 1.2)"
+    ).format(sql.Identifier(INDEX))
+    built = build(bench, statement, INDEX)
+    for count, setup in setups.items():
+        # The search list holds as many vectors as there are candidates. The variant binary
+        # does the same with ef_search, which stops at 1000.
+        settings = {
+            "diskann.query_search_list_size": str(count),
+            "diskann.query_rescore": "0",
+        }
+        found, seconds = search_all(
+            bench, queries, DISKANN_SEARCH, {"candidates": count}, settings, INDEX
+        )
+        strategy = {
+            "index": "diskann over vector(1024), pgvectorscale 0.9.1",
+            "storage_layout": "memory_optimized",
+            "num_bits_per_dimension": 1,
+            "num_neighbors": 50,
+            "search_list_size": 100,
+            "max_alpha": 1.2,
+            "query_search_list_size": count,
+            "query_rescore": 0,
+            "candidates": count,
+        }
+        description = (
+            f"DiskANN over vector(1024) with 1-bit compression,"
+            f" {count} candidates rescored by halfvec."
+        )
+        record(setup, description, found, seconds, strategy, built)
     drop_index(bench)
 
 
@@ -457,7 +512,8 @@ def measure_exact_db(bench: Connection[TupleRow]) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Measure the indexes under test on v1.")
     parser.add_argument(
-        "variant", choices=["hnsw", "binary", "theses-mean", "theses-text", "exact-db"]
+        "variant",
+        choices=["hnsw", "binary", "diskann", "theses-mean", "theses-text", "exact-db"],
     )
     parser.add_argument("--m", type=int, choices=HNSW_M)
     parser.add_argument("--ef-construction", type=int, choices=HNSW_EF_CONSTRUCTION)
@@ -474,6 +530,8 @@ def main() -> None:
                     measure_hnsw(bench, m, ef_construction)
         elif args.variant == "binary":
             measure_binary(bench)
+        elif args.variant == "diskann":
+            measure_diskann(bench)
         elif args.variant == "theses-mean":
             measure_theses_mean(bench)
         elif args.variant == "theses-text":

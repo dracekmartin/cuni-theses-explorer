@@ -1,12 +1,13 @@
 # The database of experiment 08: a copy of the vectors of index build 1 and the indexes
 # under test. A Compose project of its own, so `docker compose down` here leaves db and
 # test-db of compose.yaml at the root alone.
-#   docker compose -f experiments/08-index-scale/compose.yaml up --wait
+#   docker compose -f experiments/08-index-scale/compose.yaml up --wait --build
 name: explorer-index-scale
 services:
   bench-db:
-    # The image of db by the same digest, so the measurements hold for db.
-    image: pgvector/pgvector:0.8.7-pg18-trixie@sha256:ab49524d18df7200b74ac9a475e1db6297fc1eb57da4c214c63d10ecc4b754fa
+    # The image of db by the same digest with pgvectorscale added (Dockerfile), so the
+    # measurements of pgvector hold for db.
+    build: .
     # As in db: docker-init reaps orphans, which PostgreSQL as PID 1 would take for crashed
     # backends.
     init: true
