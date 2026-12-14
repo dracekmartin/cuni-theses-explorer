@@ -10,9 +10,13 @@
 # and holds the data of Docker, the chunks and indexes of the database included.
 files = "D:/cuni-theses-explorer/whole-university"
 chunkings = ["../chunkings/sentences_1000.toml", "../chunkings/metadata_cs_en.toml"]
-# The index spec of dev.toml: a spec names the builder, the chunking and the encoder, not the
-# theses, and each database keeps its own builds of it.
-index_specs = ["../index-specs/chunks-1000.bge-m3.toml"]
+# A spec names the builder, the chunking and the encoder, not the theses, and each database
+# keeps its own builds of it. The cluster computes the vectors of both specs, and
+# `embed export --spec <name>` picks the spec of one export.
+index_specs = [
+    "../index-specs/chunks-1000.bge-m3.toml",
+    "../index-specs/metadata-cs-en.bge-m3.toml",
+]
 default_setup = "../setups/bge-m3-dense.toml"
 
 [database]

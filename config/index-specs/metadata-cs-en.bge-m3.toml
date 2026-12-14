@@ -1,0 +1,10 @@
+# The metadata chunks of metadata_cs_en embedded by BGE-M3, like the setups bge-m3-meta-* of
+# experiment 05. A spec of its own, so that the build of chunks-1000.bge-m3 stays current:
+# a spec names one chunking, and one spec over both kinds of chunks would need new vectors
+# of every body chunk.
+name = "metadata-cs-en.bge-m3"
+builder = "index.dense.v1"
+chunking = "metadata_cs_en"
+
+[encoder]
+name = "embed.bge-m3.v1"

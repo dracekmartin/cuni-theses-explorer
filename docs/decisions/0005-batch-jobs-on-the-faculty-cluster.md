@@ -72,6 +72,11 @@ the serving node.
   metadata of the catalog. The passages of a body text include its title page, so the
   names of the author and the supervisor go there all the same. The shards of passages are
   deleted after the import, and the vectors stay as the source for another import.
+- On 2026-12-14 the maintainer counted the metadata chunks of the chunking `metadata_cs_en`
+  among the passages. Their titles, keywords and abstract are public in DSpace, and the body
+  text of a public thesis holds them on its title page and in its abstract. They go to the
+  cluster with the index spec `metadata-cs-en.bge-m3`, those of theses with a locked text
+  included. The names of people and the other fields of the catalog stay off the cluster.
 - The first run, on 2026-12-01, embedded the 963,758 passages of evaluation set v1 on one
   L40S in 46 minutes. The probe estimated 3.6 hours for them on the notebook. Search over
   the build from these vectors and the build from the notebook passed the criteria of the

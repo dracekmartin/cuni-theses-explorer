@@ -491,9 +491,10 @@ The package `explorer.search` holds the search core. Its modules on the critical
   withdrawn or knows in another version, the chunks of other versions, and the body chunks
   of a locked text. A thesis that the search found only through dropped chunks goes too.
   A thesis that keeps some of its chunks keeps its score, so until its index catches up it
-  can rank by a chunk that is hidden now. That takes metadata chunks in its index, and no
-  index spec embeds them yet. `build_access_lookup` reads the access status from the catalog
-  with a connection of the pool for each search. A flow test of scenario S6 over the
+  can rank by a chunk that is hidden now. That takes metadata chunks in its index. The spec
+  `metadata-cs-en.bge-m3` embeds them, and no setup searches them with the body chunks yet.
+  `build_access_lookup` reads the access status from the catalog with a connection of the
+  pool for each search. A flow test of scenario S6 over the
   synthetic corpus checks that the first full synchronization after a change hides
   a withdrawn thesis and the body chunks of a locked text, that the next runs of the chunker and the
   builder delete their entries, and that a corrected thesis shows only in its new version.
@@ -762,6 +763,17 @@ encoder (section 7.8), and where its vectors were computed when a run took them 
 elsewhere than a model in its own program. A spec whose builder or parameters change needs
 a new name. The current build of a spec is its newest build with a finished run, so a new
 build replaces the old one only after its first run.
+
+A spec names one chunking, so the metadata chunks of `metadata_cs_en` have a spec of their
+own, `metadata-cs-en.bge-m3`, with the builder and the encoder of `chunks-1000.bge-m3`.
+The deployment of the whole university lists both specs, so that the cluster computes the
+vectors of the metadata chunks before a setup needs them (decision 0005 counts these chunks
+among the passages). Without `--vectors`, its `index build` would embed them on the CPU of
+the computer of the maintainer. That computer embedded 1.4 metadata chunks a second (496
+chunks of evaluation set v1), about 67 hours for the whole university. Their vectors
+therefore come from the cluster with `--vectors` first.
+`dev.toml` lists only the spec of the body chunks: no setup searches the metadata chunks
+yet, and with two dense specs its `embed export` would need `--spec`.
 
 Every builder keeps the same contract:
 

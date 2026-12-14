@@ -1,20 +1,30 @@
+import shutil
 import sys
+from collections import Counter
 from collections.abc import Sequence
+from functools import partial
 from pathlib import Path
 
 import pytest
 
+from explorer.catalog.texts import list_metadata_versions, read_version_metadata
 from explorer.cluster_jobs.shards import read_export_manifest
 from explorer.config import ConfigModel
 from explorer.db.connection import DatabaseConfig, connect
+from explorer.deployment import load_deployment
+from explorer.domain import ConfigurationError
 from explorer.models.embedding import EncoderSpec
-from explorer.testing.corpus import corpus_thesis, fill_chunks
+from explorer.testing.corpus import SyntheticCorpus, corpus_thesis, fill_chunks
 from explorer.testing.database import TEST_PASSWORD
 from explorer.testing.fake_dspace import FakeDspace
+from explorer.texts.chunker import chunk_metadata
+from explorer.texts.chunking import load_chunking
 from explorer_batch import embed
 from explorer_batch.cli import EXIT_CONFIGURATION, main
 
 pytestmark = pytest.mark.usefixtures("clean_environment")
+
+_CONFIG = Path(__file__).resolve().parents[3] / "config"
 
 _SPEC = """\
 name = "chunks.fake"
@@ -186,6 +196,40 @@ def test_deployment_with_two_dense_specs_exports_the_one_that_spec_names(
     )
     assert _run(monkeypatch, *arguments, "--spec", "chunks.fake-2") == 0
     assert read_export_manifest(run_folder / "in").spec.name == "chunks.fake-2"
+
+
+def test_export_of_the_whole_university_picks_the_body_or_the_metadata_spec() -> None:
+    config = _CONFIG / "deployment" / "full.toml"
+    deployment = load_deployment(config, {"EXPLORER_DATABASE_PASSWORD": "x"})
+    names = "chunks-1000.bge-m3, metadata-cs-en.bge-m3"
+    with pytest.raises(ConfigurationError, match=f"pick one of the dense index specs {names}"):
+        embed.find_deployment_spec(deployment, None)
+    spec = embed.find_deployment_spec(deployment, "metadata-cs-en.bge-m3")
+    assert spec.params["chunking"] == "metadata_cs_en"
+
+
+@pytest.mark.db
+def test_embed_export_writes_the_metadata_chunks_of_the_spec_of_the_repository(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, database: DatabaseConfig
+) -> None:
+    theses = [corpus_thesis(1), corpus_thesis(2)]
+    SyntheticCorpus(database, tmp_path / "files", theses).synchronize()
+    chunking = load_chunking(_CONFIG / "chunkings" / "metadata_cs_en.toml")
+    with connect(database, TEST_PASSWORD) as connection:
+        versions = list_metadata_versions(connection)
+        read_metadata = partial(read_version_metadata, connection)
+        assert chunk_metadata(
+            connection, chunking, versions, read_metadata, lambda: False, Counter()
+        )
+    spec = Path(shutil.copy(_CONFIG / "index-specs" / "metadata-cs-en.bge-m3.toml", tmp_path))
+    config = _config(tmp_path, database, [spec])
+    run_folder = tmp_path / "run"
+    assert _run(monkeypatch, "--config", str(config), "embed", "export", str(run_folder)) == 0
+    manifest = read_export_manifest(run_folder / "in")
+    assert manifest.spec.name == "metadata-cs-en.bge-m3"
+    # A synthetic thesis has a Czech title and abstract only, so it gets one Czech chunk.
+    assert (manifest.chunking, manifest.chunks, manifest.theses) == ("metadata_cs_en", 2, 2)
+    assert manifest.encoder == EncoderSpec("embed.bge-m3.v1", {})
 
 
 class _OtherParams(ConfigModel):

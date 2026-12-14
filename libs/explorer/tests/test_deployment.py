@@ -153,12 +153,17 @@ def test_whole_university_differs_from_development_in_scope_files_and_database()
     assert whole.files is not None
     assert whole.files != development.files
     assert whole.database.name != development.database.name
-    # The same server with the same limits, and the same harvest, chunks, indexes and setup.
+    # The same server with the same limits, and the same harvest, chunks and setup.
     same_server = whole.database.model_copy(update={"name": development.database.name})
     assert same_server == development.database
     assert whole.dspace == development.dspace
     assert whole.chunkings == development.chunkings
-    assert whole.index_specs == development.index_specs
+    # The whole university lists the spec of dev.toml and then the spec of the metadata chunks.
+    assert whole.index_specs[: len(development.index_specs)] == development.index_specs
+    specs = [load_index_spec(path) for path in whole.index_specs]
+    assert [spec.name for spec in specs] == ["chunks-1000.bge-m3", "metadata-cs-en.bge-m3"]
+    chunkings = {load_chunking(path).name for path in whole.chunkings}
+    assert {spec.params["chunking"] for spec in specs} <= chunkings
     assert whole.default_setup == development.default_setup
     assert whole.models == development.models
 
