@@ -80,7 +80,7 @@ Test data:
 ## Consequences
 
 - Until CI gets a database, it runs no test marked `db`. The flow tests, scenario S6
-  included, then run only on the notebook.
+  included, then run only on the computer of the maintainer.
 - The fake encoder ships with the core, so a demonstration can run without a model.
 - `explorer.testing` is installed with the core although only tests use it. It brings no
   heavy dependency.

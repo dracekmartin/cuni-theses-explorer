@@ -24,7 +24,7 @@ On a pull request, GitHub tests a merge commit that it builds itself, with the s
 failed.
 
 The rules of writing in CLAUDE.md were checked only by a hook of Claude Code on the
-notebook of the author, and only in text that Claude writes.
+notebook that the maintainer used then, and only in text that Claude writes.
 
 ## Decision
 
@@ -74,7 +74,7 @@ The check of prose:
   passes with `prose: allow` on its line, which the diff shows.
 - The list is `tools/prose-words.txt`, a copy of the typography and the English part of
   the global list of the author, because CI cannot read files outside the repository. On
-  the notebook, `tools/check.py` fails when the copy differs, and
+  the computer of the maintainer, `tools/check.py` fails when the copy differs, and
   `python tools/prose.py --update-words` copies it again.
 
 ## Consequences
@@ -88,7 +88,7 @@ The check of prose:
 - uv calls `uv audit` experimental, so any new release of uv, a patch release too, can
   change its options. A changed option fails the step until `tools/check.py` follows it.
 - The main job of CI and every run of `tools/check.py` need the service OSV. When it is
-  down or the notebook is offline, the audit fails like any other check.
+  down or the computer of the maintainer is offline, the audit fails like any other check.
 - Dependabot has not run on this repository yet. Whether it finds `compose.yaml` under
   that name shows in its first run.
 - Decision 0020 no longer holds where the tag of the image alone fixes it.
@@ -97,7 +97,7 @@ The check of prose:
 
 - **Tags of actions with Dependabot.** A tag can move without a pull request.
 - **The setting of GitHub that requires SHAs.** It works only on GitHub, while the check
-  in `tools/check.py` also runs on the notebook.
+  in `tools/check.py` also runs on the computer of the maintainer.
 - **Dependabot for uv.** It would raise the frozen versions of the experiments and
   rewrite lower bounds.
 - **pip-audit.** It audits an installed environment or a requirements file, so it would

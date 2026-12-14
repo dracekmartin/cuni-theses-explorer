@@ -17,8 +17,8 @@ and embeddings), DSpace over OAI-PMH and file downloads, and the search of DSpac
 CI cannot call them: they would need a secret, they would depend on a service outside the
 project, and the answers of DSpace carry the names of people.
 
-Docker Compose is how the system runs (decision 0002), and the notebook has Docker
-Desktop.
+Docker Compose is how the system runs (decision 0002), and the computer of the maintainer
+has Docker Desktop.
 
 ## Decision
 
@@ -29,10 +29,10 @@ Database:
   of PostgreSQL in its tag, and keeps its data in memory (tmpfs). It listens on port 5433
   of 127.0.0.1 only, so a test never touches the database of development. The database
   service of the system will use the same image.
-- `docker compose up --wait test-db` starts it, on the notebook and in CI alike, so the
-  versions of PostgreSQL and pgvector are written in one place. Its health check asks over
-  TCP, because during the first start the image runs a temporary server that listens only
-  on a socket.
+- `docker compose up --wait test-db` starts it, on the computer of the maintainer and in
+  CI alike, so the versions of PostgreSQL and pgvector are written in one place. Its
+  health check asks over TCP, because during the first start the image runs a temporary
+  server that listens only on a socket.
 - At the start of a run the tests create a template database once, with the schema made by
   the same code that makes it for the programs. Each test marked `db` gets a database of
   its own, copied from the template (`CREATE DATABASE … TEMPLATE`) and dropped after the
@@ -94,7 +94,7 @@ Live tests:
 
 ## Consequences
 
-- Tests marked `db` need Docker Desktop running on the notebook.
+- Tests marked `db` need Docker Desktop running on the computer of the maintainer.
 - The flow tests with scenario S6, the interruption tests and the tests with a real
   SIGTERM run in the main job of CI, which runs on Linux.
 - The image tag fixes pgvector and the major version of PostgreSQL. A minor release of

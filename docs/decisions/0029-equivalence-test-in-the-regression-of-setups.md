@@ -44,9 +44,9 @@ difference is small.
   `eval/compare.py` keeps the randomization test for the tables of the experiments.
 - The verdict records both bounds of each interval, and as the value of the criterion the
   bound farthest from zero.
-- Two builds of one index spec from different machines, such as the notebook and a GPU of
-  the cluster, are interchangeable when their runs pass the same criteria. The cosine of
-  their chunk vectors is no criterion.
+- Two builds of one index spec from different machines, such as the notebook that the
+  maintainer used then and a GPU of the cluster, are interchangeable when their runs pass
+  the same criteria. The cosine of their chunk vectors is no criterion.
 - The test in CI of decision 0021 is the command `explorer-eval setups check`, a step of
   the job `quality` after `tools/check.py`. It fails for a setup in `config/setups/` without
   a verdict, and for a verdict whose criteria differ from the current criteria by name, so

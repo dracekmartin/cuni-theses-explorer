@@ -13,7 +13,8 @@ experiment, which only a run over the real corpus shows. A check that depends on
 remembering it gets skipped sooner or later.
 
 The repository is public, so GitHub runs its jobs for free on runners with 4 cores and
-16 GB of memory, without a GPU. A trial with BGE-M3 on the notebook gave these numbers:
+16 GB of memory, without a GPU. A trial with BGE-M3 on the notebook that the maintainer
+used then gave these numbers:
 
 - On the CPU the model loads and encodes three sentences in 10 seconds.
 - The same sentences on the GPU in float16 and on the CPU in float32 differ by at most
@@ -104,11 +105,11 @@ Golden runs:
 Regression against experiment 05:
 
 - A setup of experiment 05 rewritten into `libs/` is run by the evaluation tool on
-  evaluation set v1, on the notebook or the cluster, and compared with the run of the
-  experiment in `data/runs/05-search-v1/`. It passes when the means of MRR@10 and nDCG@10
-  differ by at most 0.01 from `experiments/05-search-v1/results/`, the paired
-  randomization test of `eval/compare.py` finds no significant difference, and the mean
-  RBO of the rankings per query is at least 0.9.
+  evaluation set v1, on the computer of the maintainer or the cluster, and compared with
+  the run of the experiment in `data/runs/05-search-v1/`. It passes when the means of
+  MRR@10 and nDCG@10 differ by at most 0.01 from `experiments/05-search-v1/results/`, the
+  paired randomization test of `eval/compare.py` finds no significant difference, and the
+  mean RBO of the rankings per query is at least 0.9.
 - The tool writes the result next to the setup file, with the verdict and a fingerprint
   of the setup: the setup file, its index specs with the model revisions, and the
   versioned names of its steps. Index builds and snapshots stay out, because CI does not
@@ -158,9 +159,9 @@ Empty runs:
 
 ## Alternatives considered
 
-- **A runner of our own on the notebook.** GitHub advises against it for a public
-  repository, because a pull request could run code on the notebook, and the notebook is
-  not always on.
+- **A runner of our own on the computer of the maintainer.** GitHub advises against it
+  for a public repository, because a pull request could run code on that computer, and
+  the computer is not always on.
 - **GPU runners of GitHub.** They are paid.
 - **Manual runs with a checklist.** They are skipped sooner or later.
 - **Live checks only in the programs.** A changed format would show only when a user or

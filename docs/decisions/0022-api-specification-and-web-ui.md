@@ -98,7 +98,7 @@ The job `web`:
 - It runs on every push to `main` and every pull request. It starts `test-db`, installs
   `explorer-api`, runs `npm ci` and then the scripts `lint`, `typecheck`, `test` and `e2e`
   of `web/package.json`. The script `e2e` starts the API and the web UI itself, so a run
-  on the notebook does the same as CI.
+  on the computer of the maintainer does the same as CI.
 - The job installs `explorer-api` without the groups `dev` and `experiments`. The script
   `e2e` therefore starts the API with `uv run --no-sync`, and the code that starts it uses
   nothing from those groups.

@@ -17,9 +17,10 @@ project after the folder, so two worktrees would start two `test-db` on one port
 
 Dependabot opens pull requests (decision 0024). Its commits carry a body with release
 notes. A merge commit fails the check of commit messages (decision 0023), and the system
-configuration of git on the notebook has `pull.rebase=false`, so a pull over a diverged
-`main` would create one. A pull with rebase refuses to start while a tracked file has
-changes, which is the normal state when another chat works in the same tree.
+configuration of git on the computer of the maintainer has `pull.rebase=false`, so a pull
+over a diverged `main` would create one. A pull with rebase refuses to start while a
+tracked file has changes, which is the normal state when another chat works in the same
+tree.
 
 ## Decision
 

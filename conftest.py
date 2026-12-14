@@ -35,7 +35,8 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 
 
 def _must_not_skip(item: pytest.Item) -> bool:
-    # CI runs on Linux, so a test with a real signal is skipped only on the notebook.
+    # CI runs on Linux, so a test with a real signal is skipped only off Linux, such as on
+    # the Windows computer of the maintainer.
     if item.get_closest_marker("linux") is not None and sys.platform != "linux":
         return False
     if any(item.get_closest_marker(name) is not None for name in _NEVER_SKIP):

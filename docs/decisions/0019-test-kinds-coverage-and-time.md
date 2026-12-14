@@ -102,8 +102,9 @@ Coverage:
 
 Time:
 
-- The unit tests of `libs/` and `apps/` finish within a minute on the notebook, and a job
-  of CI within ten minutes. CI prints the ten slowest tests (`--durations=10`).
+- The unit tests of `libs/` and `apps/` finish within a minute on the computer of the
+  maintainer, and a job of CI within ten minutes. CI prints the ten slowest tests
+  (`--durations=10`).
 - A test that runs longer than 120 seconds is stopped (pytest-timeout). On Linux the test
   fails and the run goes on. On Windows pytest-timeout cannot interrupt a single test, so
   it prints the stacks of all threads and ends the whole run. A test that needs more time,
@@ -116,9 +117,9 @@ Time:
 
 - The group `dev` gets three tools: `hypothesis`, `pytest-timeout` and `coverage`.
 - Until CI has a database, the interruption tests of the batch commands and the contract
-  tests of the classes that need PostgreSQL run only on the notebook. The tests with
-  a real SIGTERM need both Linux and a database, so until then they run nowhere
-  automatically.
+  tests of the classes that need PostgreSQL run only on the computer of the maintainer.
+  The tests with a real SIGTERM need both Linux and a database, so until then they run
+  nowhere automatically.
 - The metrics in `eval/` get property tests in addition to the cases in
   `eval/test_metrics.py`.
 - Measuring coverage makes the tests in CI slower. The report does not stop CI until the

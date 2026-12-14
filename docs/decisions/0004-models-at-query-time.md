@@ -8,10 +8,11 @@ code and that there is no separate ML service.
 
 Every query needs models: an embedding of the query, often a cross-encoder that reranks
 the candidates, and for the overview an LLM and a verifier. Decision 0001 calls ML
-libraries directly from the application code. That works on the notebook, but on a server
-each API worker would hold its own copy of the models (BGE-M3 and the reranker take about
-2.3 GB each in full precision, about half in float16) and would need its own access to the
-GPU. Whether the serving node has a GPU at all is not known yet.
+libraries directly from the application code. That works on the computer of the
+maintainer, but on a server each API worker would hold its own copy of the models (BGE-M3
+and the reranker take about 2.3 GB each in full precision, about half in float16) and
+would need its own access to the GPU. Whether the serving node has a GPU at all is not
+known yet.
 
 HTTP servers for models exist (vLLM, Hugging Face TEI, Infinity). They offer
 OpenAI-compatible endpoints for embeddings and LLMs, and endpoints of their own for
@@ -34,8 +35,8 @@ replaces its models without notice.
   `explorer_models_local` directly.
 - In deployment the model server is a container of its own. The API, the batch tools and
   the evaluation tool call it, so one copy of each model serves them all and the image of
-  the API needs no torch. The in-process adapters stay for the notebook, tests and
-  evaluation on the notebook.
+  the API needs no torch. The in-process adapters stay for the computer of the maintainer,
+  tests and evaluation there.
 - By default the model server is our own service: the command `serve` of
   `explorer_models_local` offers the in-process adapters over HTTP with the same endpoints
   as TEI. It serves every model the in-process adapters can run, the sparse weights of
@@ -69,13 +70,13 @@ replaces its models without notice.
 
 ## Alternatives considered
 
-- **Only in-process models, as in 0001.** Simplest on the notebook, but every API worker
-  loads its own models, and the API needs a GPU itself.
+- **Only in-process models, as in 0001.** Simplest on the computer of the maintainer, but
+  every API worker loads its own models, and the API needs a GPU itself.
 - **TEI or vLLM as the only model server.** Batching ready and faster on a GPU, but the
   sparse weights of BGE-M3 are not verified in either, and their results can differ
   slightly from the in-process adapters, because they run the model with other code.
 - **Only an HTTP model server.** One way to run models everywhere, but tests and the
-  notebook would need a running server for every change.
+  computer of the maintainer would need a running server for every change.
 - **Corpus embeddings through e-INFRA.** No GPU of our own needed, but the model can change
   under the index, and comparing models through their API needs prior consultation with
   the provider.

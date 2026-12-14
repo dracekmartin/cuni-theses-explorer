@@ -53,7 +53,7 @@ unless it is installed with its `nodejs` extra.
   in VS Code.
 - basedpyright checks the code for all platforms by default (`pythonPlatform` is `All`),
   pyright only for the platform it runs on. Code for Windows and for Linux is therefore
-  checked the same way on the notebook and in CI.
+  checked the same way on the computer of the maintainer and in CI.
 - `scipy-stubs` follows the version of scipy (1.18.1.1 for scipy 1.18.1), and its helper
   `numpy-typing-compat` follows numpy, so they move together with those libraries.
 - A community maintains basedpyright, not Microsoft. It reads the same settings as

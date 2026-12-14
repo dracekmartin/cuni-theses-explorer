@@ -804,8 +804,9 @@ that `check_reference_outputs` tells apart.
 A new dense build writes its entries without the HNSW index and creates the index after the
 last entry, as a unit of work of its own before the manifest. Inserting into the graph row
 by row kept a run with the vectors of the cluster at 240 to 280 chunks a second on the
-notebook, with the database busy in the inserts. On the computer of the maintainer, the
-963,758 chunks of v1 copied into a new table went in at 3,253 a second without the graph
+notebook that the maintainer used until 2026-12-13, with the database busy in the inserts.
+On the computer of the maintainer, the 963,758 chunks of v1 copied into a new table went
+in at 3,253 a second without the graph
 and at 236 a second into it. Creating the index over all of them then took 188 s with
 `maintenance_work_mem` of 3 GB and four workers, and 220 s in a run over 20,000 fewer
 chunks. With the vectors of the cluster and without the graph, the program needs more time
@@ -857,7 +858,8 @@ The spec of the export is one that the deployment lists in `index_specs`, so the
 of the cluster fill the same build that the model of the deployment keeps in step with
 new theses. The model also embeds the chunks that the export does not hold. On evaluation
 set v1, search over a build from vectors of the cluster and search over the build from the
-notebook passed the regression against each other (decision 0005).
+notebook that the maintainer used then passed the regression against each other
+(decision 0005).
 
 #### Open
 
@@ -1179,7 +1181,9 @@ be ready to run (chapter 1). Three things show it: the deployment views below wi
 hardware the whole university needs, Docker Compose that starts the system, and one run
 of the whole pipeline over the whole university as jobs on the faculty cluster or on
 MetaCentrum. Whatever can be measured is measured on the hardware that is available, the
-notebook and the nodes of the cluster, and each measurement names its hardware.
+computer of the maintainer and the nodes of the cluster, and each measurement names its
+hardware. A measurement on the notebook comes from the computer that the maintainer used
+until 2026-12-13, which had an NVIDIA GPU.
 
 ### 6.1 Environments
 
@@ -1278,7 +1282,8 @@ partitions with a higher priority can preempt a job, and `gpu-ffa-long` gives 7 
 - The partition for the scaling test, whose job runs its own PostgreSQL in a container,
   and whether that is allowed on the nodes with L40S.
 - Where the HNSW index of the whole catalog is built. It needs about 80 GB of memory
-  (section 6.3), more than the notebook has, and the serving node is not known.
+  (section 6.3), more than the 31 GB of the computer of the maintainer, and the serving
+  node is not known.
 - Whether an array of 8 jobs may hold the L40S of `gpu-ffa-long` for tens of hours.
   Until the administrators answer, a job takes one GPU.
 - Whether the shards of passages of the whole catalog, read once by a job, belong in

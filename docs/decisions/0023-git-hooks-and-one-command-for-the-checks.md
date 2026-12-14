@@ -16,8 +16,9 @@ chat sees its files as they were in the last commit. A write in that moment conf
 the patch, and pre-commit drops it without an error. The transcripts of the chats name 74
 such patches, and the message of a conflict, `Stashed changes conflicted`, never appears.
 
-The checks took these times on the notebook: ruff check 0.2 s, ruff format 0.1 s,
-import-linter 0.5 s, deptry 0.4 s per package, basedpyright 35 s, pytest 13 s.
+The checks took these times on the notebook that the maintainer used then: ruff check
+0.2 s, ruff format 0.1 s, import-linter 0.5 s, deptry 0.4 s per package, basedpyright
+35 s, pytest 13 s.
 
 The commands of the checks were listed twice, in CLAUDE.md and in the main job of CI.
 deptry ran nowhere: decision 0011 had left it for the time when the packages get code.
@@ -76,7 +77,7 @@ What runs where:
 | the CI job `commit-messages` | the subjects of the pushed commits | 20 min at most |
 | the CI job `live-runs` | a pass of `live.yml` within the last 8 days | 20 min at most |
 | `live.yml`, once a week | the tests marked `network` (decision 0021) | 20 min at most |
-| the notebook or the cluster, the result checked in CI | the regression against experiment 05 (decision 0021) | |
+| the computer of the maintainer or the cluster, the result checked in CI | the regression against experiment 05 (decision 0021) | |
 
 ## Consequences
 
