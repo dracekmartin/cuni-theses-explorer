@@ -31,8 +31,10 @@ A check run with --limit N asks only for the first N new targets with a text, pr
 queries and writes nothing into eval/. Outputs: data/eval-v3/llm/, data/eval-v3/texts/,
 data/eval-v3/new-targets.jsonl (the records of the new targets with a text),
 data/eval-v3/exact.json (why each candidate term of a new target was chosen or left out, and
-which queries of a target of v2 were left out and why), and
-eval/v3/dev|test/queries.jsonl and qrels.txt, whose topics stay as topics.py added them.
+which queries of a target of v2 were left out and why),
+eval/v3/dev|test/queries.jsonl and qrels.txt, whose topics stay as topics.py added them,
+eval/v3/dev|test/corpus.txt with the corpus the queries were checked against, and
+eval/v3/groups.txt.
 
 Usage:
     EVAL_VERSION=v3 python experiments/02-eval-set/generate_v3_queries.py --limit 3
@@ -67,7 +69,7 @@ from common import (
     utf8_stdout,
     write_theses,
 )
-from corpus_v3 import find_corpus, find_holders, read_standing
+from corpus_v3 import find_corpus, find_holders, read_standing, write_corpus
 from generate_queries import (
     API_BASE,
     LLM_DIR,
@@ -327,6 +329,7 @@ def write_queries(deployment: Deployment, found: NewTargets, results: list[dict[
     print(f"checks of every target: {shown(EXACT_PATH)}")
     for part in PARTS:
         write_part(part, queries[part])
+    write_corpus(texts, standing, PARTS)
 
 
 def main() -> None:

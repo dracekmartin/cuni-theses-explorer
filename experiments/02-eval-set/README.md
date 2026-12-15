@@ -236,8 +236,15 @@ targets of v2 lost 51 of their 164 `exact` queries, because the term stands in o
 other theses of the corpus. 8 of the 18 replaced targets lost both `detail` queries,
 because the text of the representative does not hold the passage. The title queries take
 the titles of the catalog, which no longer stores HTML entities such as `&quot;`, and two
-replaced targets got the titles of their representative. The new targets got 1,521 queries, 53 of them `exact` for 52 targets.
-Of their 790 candidate terms, 666 stand in another thesis. `dev` has 1,540 known-item
-queries, `test` has 3,052.
+replaced targets got the titles of their representative. The new targets got 1,521
+queries, 53 of them `exact` for 52 targets. Of their 790 candidate terms, 666 stand in
+another thesis. `dev` has 1,540 known-item queries, `test` has 3,052.
+
+The script also writes `corpus.txt` into both parts, the 158,091 theses the queries were
+checked against, and `groups.txt` with the 13,976 records of 6,939 groups. A rerun on
+2026-12-15 found the same corpus and left the queries as they were. The corpus is written
+earlier than the plan says, so that the search of DSpace can run on `dev` (experiment 05)
+before the index of the whole university exists. When the catalog or the stored texts
+change before the index is built, a rerun writes the corpus and the queries again together.
 
 Thanks to e-INFRA CZ (ID:90254) for the LLM service.

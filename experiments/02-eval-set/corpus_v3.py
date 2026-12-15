@@ -9,11 +9,14 @@ is in the corpus, its other members are not.
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
-from build_v3_targets import GROUPS_DETAILS_PATH
+from build_v2_corpus import write_text
+from build_v3_targets import GROUPS_DETAILS_PATH, GROUPS_PATH
 from catalog_v3 import is_public, iter_catalog, text_path
+from common import EVAL_DIR
 from generate_v2_queries import _start_worker, _terms_in_file
 
 from explorer.deployment import Deployment
@@ -42,6 +45,20 @@ def find_corpus(deployment: Deployment, standing: dict[str, str]) -> tuple[dict[
         else:
             missing += 1
     return texts, missing
+
+
+def write_corpus(handles: Iterable[str], standing: dict[str, str], parts: Iterable[str]) -> None:
+    """Write corpus.txt into each part, the same file in all of them as in v2, and groups.txt
+    into the version.
+
+    groups.txt holds a member of a group and the record that stands for it per line, the lines
+    that build_v3_targets.py wrote when it chose them. A run over a larger index, such as the
+    search of DSpace, takes the representative of a member from it.
+    """
+    corpus = sorted(handles)
+    for part in parts:
+        write_text(EVAL_DIR / part / "corpus.txt", corpus)
+    write_text(GROUPS_PATH, [f"{member} {best}" for member, best in sorted(standing.items())])
 
 
 def find_holders(terms: set[str], texts: dict[str, Path]) -> dict[str, set[str]]:
