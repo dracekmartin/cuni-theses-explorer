@@ -62,7 +62,17 @@ earlier.
 - A job names the type of its GPU, never only `--gpus=1`. The nodes with L40S report
   `gpu:L40`, like the nodes with the older L40, so a job chooses an L40S by its node:
   `--gres=gpu:L40:1 -w uk-g6-05`. In `gpu-ffa`, `-x mff-a2-19` instead of `-w` takes the
-  first free L40S, because `mff-a2-19` is the only node there with an older L40.
+  first free L40S, because `mff-a2-19` is the only node there with an older L40. On
+  2026-12-14 `gpu-ffa` also listed `ucjf-a4-01` with one `gpu:L40` of a model not checked
+  yet, so a job there may get an L40. The description of each shard in `out/` names the
+  GPU models of the node that embedded it.
+- A GPU that needs a reset (`nvidia-smi` reports "GPU requires reset") looks free to
+  SLURM, because every job on it fails at once. SLURM then sends the waiting tasks of an
+  array to that node: on 2026-12-13 all 8 tasks of an array ended there with 78 within
+  6 minutes. `nvidia-smi` in a job that takes every GPU of the node, such as
+  `--gres=gpu:L40:2 -w uk-g6-06`, shows such a GPU, and `-x` leaves its node out. `-x` on
+  the command line replaces `--exclude=mff-a2-19` of `embed.sbatch`, so it names
+  `mff-a2-19` again: `-x mff-a2-19,uk-g6-06`.
 - `bw01` is left out: the build of torch for CUDA 12.6 has no code for its Blackwell GPUs.
 - `gpu-short-ksi` and `gpu-long-ksi` of the account have no L40S, and jobs there can be
   preempted.
@@ -162,6 +172,8 @@ the export and checks the reference outputs of the model on the GPU first.
 
 - The command writes the vectors of each shard into `out/` and skips the shards that have
   them, so a job that returns to the queue continues with the next shard.
+- Before it embeds a shard, the command compares its SHA-256 with the manifest. A shard
+  damaged on the way stops the command with 78, and the message asks to copy it again.
 - SLURM warns the script with USR1 2 minutes before the time limit. The script asks the
   command to stop with SIGTERM, the command finishes its shard and exits with 75, and the
   script returns the job to the queue, at most three times. After another code a person
@@ -194,6 +206,25 @@ embedded them on an L40S of `fuuk-13` in 46 minutes. The first shard was done af
 further shard took 12.5 s. The job used 7.1 GB of memory and about one of its eight cores.
 The vectors in `out/` take 2.0 GB, and `scp` copied them to the notebook in 7 minutes.
 
+On 2026-12-14 the export of the whole university (`full.toml`) ran on the desktop of the
+maintainer. For `chunks-1000.bge-m3` it took 32 minutes and wrote 30,856,313 chunks of
+159,535 theses into 6,172 shards, 12 GB. For `metadata-cs-en.bge-m3` it wrote 334,923
+chunks of 169,118 theses into 67 shards in 2 minutes. A tar stream over ssh
+(`tar -cf - in | ssh ... 'tar -xf -'`) copied `in/` of the chunks to the cluster in
+31 minutes. An array of 8 tasks in both GPU partitions embedded the chunks:
+
+```sh
+ssh <login>@hpc.cuni.cz 'cd /work/<login>/explorer/repo && sbatch -A ksiprj --array=1-8 -p gpu-ffa-long,gpu-ffa -x mff-a2-19,uk-g6-06 apps/explorer-batch/slurm/embed.sbatch /work/<login>/explorer/runs/<run> 8'
+```
+
+Every task got an L40S and took 2 h 36 min to 2 h 47 min, about 12 s per shard. Seven
+tasks started within 22 minutes, and the eighth waited 1 h 24 min for a free GPU, so the
+array ended 4 hours after it was submitted. A task took up to 26 s per shard for a few
+minutes while another task started on the same node. The vectors take 66 GB. A tar stream
+brought the 58 GB of the seven tasks that had ended to the desktop in 69 minutes, while
+the eighth task still ran. The 8.2 GB of the eighth task came in 6 minutes by a second
+stream at the same time. One job embedded the 67 shards of the metadata in 25 minutes.
+
 When the job has ended, the vectors come back to the computer of the maintainer:
 
 ```sh
@@ -210,7 +241,9 @@ With `--vectors` the command builds only the index spec that the manifest of the
 names. The deployment has to list that spec in `index_specs`, and its file must not have
 changed since the export. The command reads the vectors of every shard and refuses a run
 folder whose shards come from another export, another encoder, or from two versions of
-the model, which give the reference texts other vectors.
+the model, which give the reference texts other vectors. It also compares the SHA-256 of
+each file of vectors with the description that the job wrote next to it, so a file damaged
+on the way back stops the import with 78.
 
 Theses that came or changed after the export have chunks that the export does not hold,
 and the model of the deployment embeds them in the same run. When there are such chunks,
