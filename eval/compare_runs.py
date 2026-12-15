@@ -7,9 +7,9 @@ overlap (p = 0.9, depth 10) of the two rankings of each query, over the queries 
 runs found something. The values are not rounded. The regression of a search setup in
 explorer-eval reads this output and tests the differences itself.
 
-The script stops when the version has a query type that score.py does not count yet, such
-as `exact` in v2, or when a run holds no query of the version. Relative paths count from the
-root of the repository, as in score.py.
+The script stops when the version has a query type that is neither a known-item type of
+score.py nor `topic`, or when a run holds no query of the version. Relative paths count from
+the root of the repository, as in score.py.
 
 Usage:
     python eval/compare_runs.py --version v1 data/runs/05-search-v1/bge-m3-semantic.run \\
@@ -58,12 +58,12 @@ def compare(
 ) -> dict[str, Any]:
     """Differences of MRR@10 and nDCG@10 per query, and the mean RBO with its queries.
 
-    Raises ValueError for a query type that score.py does not count yet and for a run that
-    holds no query of the version.
+    Raises ValueError for a query type that is neither known-item nor `topic` and for a run
+    that holds no query of the version.
     """
     uncounted = {query["type"] for query in queries} - set(KNOWN_ITEM_TYPES) - set(TOPIC_TYPES)
     if uncounted:
-        raise ValueError(f"score.py does not count the query types {sorted(uncounted)} yet")
+        raise ValueError(f"the query types {sorted(uncounted)} are neither known-item nor topic")
     ids = {query["id"] for query in queries}
     for name, ranked in (("baseline", baseline), ("run", run)):
         if not ids & ranked.keys():

@@ -20,6 +20,7 @@ from metrics import randomization_test
 from score import (
     KNOWN_ITEM_TYPES,
     REPO_ROOT,
+    is_cross_lingual,
     judged_topics,
     load_qrels,
     load_queries,
@@ -78,7 +79,8 @@ def main() -> None:
     qrels = load_qrels(args.version)
     known = [query for query in queries if query["type"] in KNOWN_ITEM_TYPES]
     known_ids = [query["id"] for query in known]
-    cross_ids = [query["id"] for query in known if query["lang"] != query["target_lang"]]
+    cross_ids = [query["id"] for query in known if is_cross_lingual(query)]
+    kinds = [kind for kind in KNOWN_ITEM_TYPES if any(query["type"] == kind for query in known)]
     topic_ids = judged_topics(queries, qrels)
 
     setups: list[tuple[str, dict[str, Any], PerQuery]] = []
@@ -105,11 +107,11 @@ def main() -> None:
         print("| " + " | ".join(main_row(name, summary, marks)) + " |")
 
     print("\nSuccess@10 by query type:\n")
-    print("| Setup | " + " | ".join(KNOWN_ITEM_TYPES) + " |")
-    print("| --- |" + " --- |" * len(KNOWN_ITEM_TYPES))
+    print("| Setup | " + " | ".join(kinds) + " |")
+    print("| --- |" + " --- |" * len(kinds))
     for name, summary, _ in setups:
         by_type = (summary["known_item"] or {}).get("by_type") or {}
-        cells = [cell((by_type.get(kind) or {}).get("success@10")) for kind in KNOWN_ITEM_TYPES]
+        cells = [cell((by_type.get(kind) or {}).get("success@10")) for kind in kinds]
         print(f"| {name} | " + " | ".join(cells) + " |")
     print(
         f"\n* differs from {args.baseline} with p < {SIGNIFICANCE} "

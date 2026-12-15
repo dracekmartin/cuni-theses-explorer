@@ -43,8 +43,7 @@ stay in `data/`, which is not versioned.
 - Both parts have known-item queries of a new type `exact`: a name, code, abbreviation or
   number of a law that only the target holds in the corpus. A term alone has the language
   of its words. A name of a person or a code has none (`lang: null`, id `<group>-none`).
-  `score.py` counts them correctly only after a change, and no result on v2 is reported
-  before it.
+  `score.py` counts them as known-item queries. No result on v2 was scored before it did.
 - Queries are Czech and English. A Slovak thesis keeps its Slovak title as a title query,
   and an exact term copied from its text, but v2 has no Slovak query that an LLM wrote,
   because nobody checks them.
@@ -65,7 +64,7 @@ One JSON object per line.
 | `id` | unique query id, `<group>-<lang>` |
 | `group` | the same query in Czech and in English; for `title` it pairs the original and the translated title |
 | `lang` | language of the query: `cs` or `en` for generated queries; a `title` query carries the language of the title (`sk`, `de`, ...) |
-| `type` | layer 1 (known-item): `title`, `about-short`, `about-sentence`, `detail`; layer 2: `topic` |
+| `type` | layer 1 (known-item): `title`, `about-short`, `about-sentence`, `detail` and `exact` (from v2), layer 2: `topic` |
 | `text` | the query as a user would type it |
 | `target` | layer 1: handle of the thesis the query was made from, otherwise `null` |
 | `target_lang` | layer 1: language of that thesis (`cs`, `en`, `sk`, ...), otherwise `null` |
@@ -113,7 +112,7 @@ query_id Q0 handle rank score setup_name
 
 | Layer | Metrics |
 | --- | --- |
-| known-item (`title`, `about-*`, `detail`) | MRR@10, Success@1, Success@10, Success@100; split by type and by query language against thesis language |
+| known-item (`title`, `about-*`, `detail`, `exact`) | MRR@10, Success@1, Success@10 and Success@100, split by type and by query language against thesis language. A query without a language is neither cross-lingual nor in the same language |
 | topic | nDCG@10 with grades as gains; P@10 and Recall@100 counting grade 1 and 2 as relevant; judged@10, the share of the top 10 that has a judgment |
 | consistency | rank-biased overlap (p = 0.9) between the two language versions of each group, averaged per type |
 

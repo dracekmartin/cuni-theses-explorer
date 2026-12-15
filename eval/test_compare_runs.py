@@ -73,10 +73,18 @@ def test_query_without_results_in_one_run_is_left_out_of_rbo() -> None:
     assert result["rbo"] == {"mean": 1.0, "queries": KNOWN + TOPICS - 1}
 
 
-def test_query_type_that_score_py_does_not_count_yet_is_refused() -> None:
+def test_query_type_that_score_py_does_not_count_is_refused() -> None:
+    unknown = {"id": "ki-0013-guess-cs", "type": "guess", "lang": "cs", "target_lang": "cs"}
+    with pytest.raises(ValueError, match="guess"):
+        compare([*QUERIES, unknown], QRELS, best_first(), best_first())
+
+
+def test_exact_query_counts_as_a_known_item_query() -> None:
     exact = {"id": "ki-0013-none", "type": "exact", "lang": None, "target_lang": "cs"}
-    with pytest.raises(ValueError, match="exact"):
-        compare([*QUERIES, exact], QRELS, best_first(), best_first())
+    qrels = {**QRELS, "ki-0013-none": {"target-13": 2}}
+    run = {**best_first(), "ki-0013-none": ["target-13"]}
+    result = compare([*QUERIES, exact], qrels, best_second(), run)
+    assert result["mrr@10"]["differences"] == [0.5] * KNOWN + [1.0]
 
 
 def test_run_without_a_query_of_the_version_is_refused() -> None:

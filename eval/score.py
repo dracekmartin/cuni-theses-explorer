@@ -23,9 +23,22 @@ from typing import Any
 from metrics import judged, ndcg, precision, rbo, recall, reciprocal_rank, success
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-KNOWN_ITEM_TYPES = ("title", "about-short", "about-sentence", "detail")
+KNOWN_ITEM_TYPES = ("title", "about-short", "about-sentence", "detail", "exact")
 KNOWN_ITEM_METRICS = ("mrr@10", "success@1", "success@10", "success@100")
 TOPIC_METRICS = ("ndcg@10", "p@10", "recall@100", "judged@10")
+
+
+def is_cross_lingual(query: dict[str, Any]) -> bool:
+    """A query in another language than its target.
+
+    An `exact` query with a name or a code has no language, so it is neither cross-lingual
+    nor in the same language.
+    """
+    return query["lang"] is not None and query["lang"] != query["target_lang"]
+
+
+def is_same_language(query: dict[str, Any]) -> bool:
+    return query["lang"] is not None and query["lang"] == query["target_lang"]
 
 
 def load_queries(version: str) -> list[dict[str, Any]]:
@@ -137,19 +150,21 @@ def score(version: str, run: dict[str, list[str]]) -> dict[str, Any]:
 
     by_lang: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for query in known:
-        by_lang[f"{query['lang']}->{query['target_lang']}"].append(query)
+        by_lang[f"{query['lang'] or 'none'}->{query['target_lang']}"].append(query)
+    # Only the types the version has, so a version without `exact` keeps the metrics it had.
+    kinds = [kind for kind in KNOWN_ITEM_TYPES if any(query["type"] == kind for query in known)]
     known_item = None
     if known:
         known_item = {
             "all": average(values, ids(known), KNOWN_ITEM_METRICS),
             "cross_lingual": average(
                 values,
-                ids([query for query in known if query["lang"] != query["target_lang"]]),
+                ids([query for query in known if is_cross_lingual(query)]),
                 KNOWN_ITEM_METRICS,
             ),
             "same_language": average(
                 values,
-                ids([query for query in known if query["lang"] == query["target_lang"]]),
+                ids([query for query in known if is_same_language(query)]),
                 KNOWN_ITEM_METRICS,
             ),
             "by_type": {
@@ -158,7 +173,7 @@ def score(version: str, run: dict[str, list[str]]) -> dict[str, Any]:
                     ids([query for query in known if query["type"] == kind]),
                     KNOWN_ITEM_METRICS,
                 )
-                for kind in KNOWN_ITEM_TYPES
+                for kind in kinds
             },
             "by_lang": {
                 pair: average(values, ids(members), KNOWN_ITEM_METRICS)
