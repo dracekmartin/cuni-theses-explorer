@@ -20,7 +20,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 
 import numpy as np
-from common import connect_dev, find_data_folder
+from common import CORPORA, connect_dev, find_data_folder
 from numpy.typing import NDArray
 
 from explorer_models_local.bge_m3 import BgeM3Params, build
@@ -94,7 +94,7 @@ def main() -> None:
         done = start + len(batch)
         print(f"{done} of {len(texts)} texts, {time.monotonic() - started:.0f} s")
     np.savez(
-        find_data_folder() / "thesis_texts.npz",
+        find_data_folder(CORPORA["v1"]) / "thesis_texts.npz",
         thesis_ids=np.array([thesis_id for thesis_id, _, _ in texts]),
         languages=np.array([language for _, language, _ in texts]),
         vectors=np.concatenate(vectors).astype(np.float16),

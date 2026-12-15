@@ -1,4 +1,4 @@
-"""Build each index under test in bench-db, search the queries of eval/v1 and record the costs.
+"""Build each index under test in bench-db, search the queries of a corpus and record the costs.
 
 The variants:
 - hnsw: HNSW over halfvec as explorer.indexes.dense creates it, for each `m` and
@@ -11,7 +11,8 @@ The variants:
 - theses-mean: the nearest theses by the mean vector of their chunks, then an exact search
   among the chunks of these theses only.
 - theses-text: the same with the vectors of the title and abstract of each thesis from
-  encode_thesis_texts.py. A thesis is as near as the nearest of its texts.
+  encode_thesis_texts.py, which embeds those of v1 only. A thesis is as near as the nearest
+  of its texts.
 - exact-db: an exact search in PostgreSQL, only for the time of a query without an index.
 
 Each setting of the variants other than exact-db searches every query for the 200 nearest chunks,
@@ -21,7 +22,8 @@ of a query, measured after 100 queries warm the cache. A build adds its time, th
 what it built and the memory of the container. A build is skipped when the results files of
 all its settings have metrics, so a stopped run continues with the build it did not finish.
 
-Usage, from the root of the repository:
+Usage, from the root of the repository, for v1 or with `--corpus` for another corpus of
+common.py:
     uv run python experiments/08-index-scale/measure.py hnsw [--m 16] [--ef-construction 64]
     uv run python experiments/08-index-scale/measure.py binary
     uv run python experiments/08-index-scale/measure.py diskann
@@ -45,10 +47,11 @@ from typing import Any, LiteralString
 
 import numpy as np
 from common import (
+    CORPORA,
     DEPTH,
     DIMENSION,
-    EVAL_VERSION,
     REPO_ROOT,
+    Corpus,
     as_halfvec_text,
     connect_bench,
     find_data_folder,
@@ -258,12 +261,13 @@ def search_all(
     return found[skipped:], seconds[skipped:]
 
 
-def is_measured(setup: str) -> bool:
-    path = find_data_folder() / "results" / f"{setup}.json"
+def is_measured(corpus: Corpus, setup: str) -> bool:
+    path = find_data_folder(corpus) / "results" / f"{setup}.json"
     return path.exists() and "metrics" in json.loads(path.read_text(encoding="utf-8"))
 
 
 def record(
+    corpus: Corpus,
     setup: str,
     description: str,
     found: Sequence[Found],
@@ -276,7 +280,7 @@ def record(
 
     `extra` adds costs that the build does not measure.
     """
-    exact = np.load(find_data_folder() / "exact.npz")
+    exact = np.load(find_data_folder(corpus) / "exact.npz")
     query_ids = [str(query_id) for query_id in exact["query_ids"]]
     # Each access to an array of the file reads it from the archive again.
     exact_chunks = exact["chunk_ids"]
@@ -302,18 +306,19 @@ def record(
         }
     if extra is not None:
         cost |= extra
-    path = write_results(setup, description, write_run(setup, rankings), strategy, cost)
+    run = write_run(corpus, setup, rankings)
+    path = write_results(corpus, setup, description, run, strategy, cost)
     score = REPO_ROOT / "eval" / "score.py"
     subprocess.run(
-        [sys.executable, str(score), "--version", EVAL_VERSION, "--results", str(path)],
+        [sys.executable, str(score), "--version", corpus.eval_version, "--results", str(path)],
         check=True,
     )
     print(f"{setup}: recall@100 {recall:.4f}, median {cost['query_ms_median']} ms")
 
 
-def load_queries() -> NDArray[np.float32]:
-    query_ids, queries = load_query_vectors()
-    exact = np.load(find_data_folder() / "exact.npz")
+def load_queries(corpus: Corpus) -> NDArray[np.float32]:
+    query_ids, queries = load_query_vectors(corpus)
+    exact = np.load(find_data_folder(corpus) / "exact.npz")
     # The recall pairs the chunks of each query with those of exact_search.py by position.
     assert [str(query_id) for query_id in exact["query_ids"]] == query_ids
     return queries
@@ -323,11 +328,11 @@ def drop_index(bench: Connection[TupleRow]) -> None:
     bench.execute(sql.SQL("DROP INDEX IF EXISTS {}").format(sql.Identifier(INDEX)))
 
 
-def measure_hnsw(bench: Connection[TupleRow], m: int, ef_construction: int) -> None:
+def measure_hnsw(bench: Connection[TupleRow], corpus: Corpus, m: int, ef_construction: int) -> None:
     setups = {ef: f"hnsw-m{m}-efc{ef_construction}-ef{ef}" for ef in EF_SEARCH}
-    if all(is_measured(setup) for setup in setups.values()):
+    if all(is_measured(corpus, setup) for setup in setups.values()):
         return
-    queries = load_queries()
+    queries = load_queries(corpus)
     drop_index(bench)
     statement = sql.SQL(
         "CREATE INDEX {} ON entries USING hnsw (vector halfvec_cosine_ops)"
@@ -339,15 +344,15 @@ def measure_hnsw(bench: Connection[TupleRow], m: int, ef_construction: int) -> N
         found, seconds = search_all(bench, queries, HNSW_SEARCH, {}, settings, INDEX)
         strategy = {"index": "hnsw", "m": m, "ef_construction": ef_construction, "ef_search": ef}
         description = f"HNSW over halfvec, m {m}, ef_construction {ef_construction}."
-        record(setup, description, found, seconds, strategy, built)
+        record(corpus, setup, description, found, seconds, strategy, built)
     drop_index(bench)
 
 
-def measure_binary(bench: Connection[TupleRow]) -> None:
+def measure_binary(bench: Connection[TupleRow], corpus: Corpus) -> None:
     setups = {count: f"binary-c{count}" for count in CANDIDATES}
-    if all(is_measured(setup) for setup in setups.values()):
+    if all(is_measured(corpus, setup) for setup in setups.values()):
         return
-    queries = load_queries()
+    queries = load_queries(corpus)
     drop_index(bench)
     statement = sql.SQL(
         "CREATE INDEX {} ON entries"
@@ -368,15 +373,15 @@ def measure_binary(bench: Connection[TupleRow]) -> None:
             "ef_search": ef,
         }
         description = f"HNSW over binary vectors, {count} candidates rescored by halfvec."
-        record(setup, description, found, seconds, {**strategy, "candidates": count}, built)
+        record(corpus, setup, description, found, seconds, {**strategy, "candidates": count}, built)
     drop_index(bench)
 
 
-def measure_diskann(bench: Connection[TupleRow]) -> None:
+def measure_diskann(bench: Connection[TupleRow], corpus: Corpus) -> None:
     setups = {count: f"diskann-c{count}" for count in CANDIDATES}
-    if all(is_measured(setup) for setup in setups.values()):
+    if all(is_measured(corpus, setup) for setup in setups.values()):
         return
-    queries = load_queries()
+    queries = load_queries(corpus)
     drop_index(bench)
     bench.execute("CREATE EXTENSION IF NOT EXISTS vectorscale")
     # One bit per dimension as in binary, with the threshold of each dimension at its mean.
@@ -411,15 +416,15 @@ def measure_diskann(bench: Connection[TupleRow]) -> None:
             f"DiskANN over vector(1024) with 1-bit compression,"
             f" {count} candidates rescored by halfvec."
         )
-        record(setup, description, found, seconds, strategy, built)
+        record(corpus, setup, description, found, seconds, strategy, built)
     drop_index(bench)
 
 
-def measure_theses_mean(bench: Connection[TupleRow]) -> None:
+def measure_theses_mean(bench: Connection[TupleRow], corpus: Corpus) -> None:
     setups = {count: f"theses-mean-n{count}" for count in THESES}
-    if all(is_measured(setup) for setup in setups.values()):
+    if all(is_measured(corpus, setup) for setup in setups.values()):
         return
-    queries = load_queries()
+    queries = load_queries(corpus)
     drop_index(bench)
     bench.execute("DROP TABLE IF EXISTS thesis_means")
     # pgvector averages halfvec without normalizing. The cosine ignores the length anyway.
@@ -429,16 +434,17 @@ def measure_theses_mean(bench: Connection[TupleRow]) -> None:
     )
     built = build(bench, statement, "thesis_means")
     bench.execute("ANALYZE thesis_means")
-    search_theses(bench, queries, setups, THESES_SEARCH, "the mean of their chunks", built)
+    kind = "the mean of their chunks"
+    search_theses(bench, corpus, queries, setups, THESES_SEARCH, kind, built)
 
 
-def measure_theses_text(bench: Connection[TupleRow]) -> None:
+def measure_theses_text(bench: Connection[TupleRow], corpus: Corpus) -> None:
     setups = {count: f"theses-text-n{count}" for count in THESES}
-    if all(is_measured(setup) for setup in setups.values()):
+    if all(is_measured(corpus, setup) for setup in setups.values()):
         return
-    queries = load_queries()
+    queries = load_queries(corpus)
     drop_index(bench)
-    texts = np.load(find_data_folder() / "thesis_texts.npz")
+    texts = np.load(find_data_folder(corpus) / "thesis_texts.npz")
     rows = [
         (str(thesis_id), str(language), as_halfvec_text(vector))
         for thesis_id, language, vector in zip(
@@ -453,7 +459,7 @@ def measure_theses_text(bench: Connection[TupleRow]) -> None:
     built = build(bench, lambda: copy_thesis_texts(bench, rows), "thesis_texts")
     bench.execute("ANALYZE thesis_texts")
     kind = "the vectors of their title and abstract"
-    search_theses(bench, queries, setups, THESIS_TEXTS_SEARCH, kind, built, embedding)
+    search_theses(bench, corpus, queries, setups, THESIS_TEXTS_SEARCH, kind, built, embedding)
 
 
 def copy_thesis_texts(bench: Connection[TupleRow], rows: Sequence[tuple[str, str, str]]) -> None:
@@ -476,6 +482,7 @@ def copy_thesis_texts(bench: Connection[TupleRow], rows: Sequence[tuple[str, str
 
 def search_theses(
     bench: Connection[TupleRow],
+    corpus: Corpus,
     queries: NDArray[np.float32],
     setups: Mapping[int, str],
     statement: LiteralString,
@@ -490,11 +497,11 @@ def search_theses(
         )
         strategy = {"index": f"theses by {kind}, exact", "theses": count}
         description = f"The {count} nearest theses by {kind}, then their chunks."
-        record(setup, description, found, seconds, strategy, built, extra)
+        record(corpus, setup, description, found, seconds, strategy, built, extra)
 
 
-def measure_exact_db(bench: Connection[TupleRow]) -> None:
-    queries = load_queries()[:EXACT_SAMPLE]
+def measure_exact_db(bench: Connection[TupleRow], corpus: Corpus) -> None:
+    queries = load_queries(corpus)[:EXACT_SAMPLE]
     drop_index(bench)
     settings = {"enable_indexscan": "off"}
     _, seconds = search_all(bench, queries, EXACT_SEARCH, {}, settings, None, warm_up=5)
@@ -503,22 +510,26 @@ def measure_exact_db(bench: Connection[TupleRow]) -> None:
         "query_ms_median": round(statistics.median(seconds) * 1000, 1),
         "query_ms_p95": round(float(np.percentile(seconds, 95)) * 1000, 1),
     }
-    path = find_data_folder() / "results" / "exact-db.json"
+    path = find_data_folder(corpus) / "results" / "exact-db.json"
     path.parent.mkdir(exist_ok=True)
     path.write_text(json.dumps(times, indent=2) + "\n", encoding="utf-8")
     print(f"exact-db: {times}")
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Measure the indexes under test on v1.")
+    parser = argparse.ArgumentParser(description="Measure the indexes under test on a corpus.")
     parser.add_argument(
         "variant",
         choices=["hnsw", "binary", "diskann", "theses-mean", "theses-text", "exact-db"],
     )
+    parser.add_argument("--corpus", choices=list(CORPORA), default="v1")
     parser.add_argument("--m", type=int, choices=HNSW_M)
     parser.add_argument("--ef-construction", type=int, choices=HNSW_EF_CONSTRUCTION)
     args = parser.parse_args()
-    with connect_bench() as bench:
+    corpus = CORPORA[args.corpus]
+    if args.variant == "theses-text" and corpus.name != "v1":
+        parser.error("theses-text has the vectors of the theses of v1 only")
+    with connect_bench(corpus) as bench:
         # pgvector tells by a notice when the graph outgrows maintenance_work_mem and the
         # build goes on much slower on disk.
         bench.add_notice_handler(lambda notice: print(f"notice: {notice.message_primary}"))
@@ -527,17 +538,17 @@ def main() -> None:
                 for ef_construction in (
                     [args.ef_construction] if args.ef_construction else HNSW_EF_CONSTRUCTION
                 ):
-                    measure_hnsw(bench, m, ef_construction)
+                    measure_hnsw(bench, corpus, m, ef_construction)
         elif args.variant == "binary":
-            measure_binary(bench)
+            measure_binary(bench, corpus)
         elif args.variant == "diskann":
-            measure_diskann(bench)
+            measure_diskann(bench, corpus)
         elif args.variant == "theses-mean":
-            measure_theses_mean(bench)
+            measure_theses_mean(bench, corpus)
         elif args.variant == "theses-text":
-            measure_theses_text(bench)
+            measure_theses_text(bench, corpus)
         else:
-            measure_exact_db(bench)
+            measure_exact_db(bench, corpus)
 
 
 if __name__ == "__main__":

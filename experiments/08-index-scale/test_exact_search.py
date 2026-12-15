@@ -5,21 +5,22 @@ from __future__ import annotations
 import struct
 
 import common
-import exact_search
 import numpy as np
 import pytest
-from common import _HalfvecLoader, rank_theses
+from common import ThesisNumbers, _HalfvecLoader, rank_theses
 from exact_search import find_nearest
+from numpy.typing import NDArray
 
 
-def test_nearest_rows_across_blocks_rank_ties_by_the_lower_row(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def split(vectors: NDArray[np.float16], size: int) -> list[NDArray[np.float16]]:
+    return [vectors[start : start + size] for start in range(0, len(vectors), size)]
+
+
+def test_nearest_rows_across_blocks_rank_ties_by_the_lower_row() -> None:
     # Rows 8 to 11 point as rows 0 to 3 do, so their cosines tie exactly, in other blocks.
     vectors = np.vstack([np.eye(8), 2 * np.eye(8)[:4]]).astype(np.float16)
     queries = np.array([[8, 7, 6, 5, 4, 3, 2, 1]], dtype=np.float32)
-    monkeypatch.setattr(exact_search, "BLOCK", 5)
-    rows, scores = find_nearest(queries, vectors, 6)
+    rows, scores = find_nearest(queries, split(vectors, 5), 6)
     assert rows[0].tolist() == [0, 8, 1, 9, 2, 10]
     norm = float(np.linalg.norm(queries[0]))
     np.testing.assert_allclose(
@@ -27,12 +28,11 @@ def test_nearest_rows_across_blocks_rank_ties_by_the_lower_row(
     )
 
 
-def test_nearest_rows_match_a_sort_of_all_cosines(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_nearest_rows_match_a_sort_of_all_cosines() -> None:
     generator = np.random.default_rng(8)
     vectors = generator.standard_normal((50, 16)).astype(np.float16)
     queries = generator.standard_normal((3, 16)).astype(np.float32)
-    monkeypatch.setattr(exact_search, "BLOCK", 7)
-    rows, _ = find_nearest(queries, vectors, 10)
+    rows, _ = find_nearest(queries, split(vectors, 7), 10)
     full = vectors.astype(np.float32)
     full /= np.linalg.norm(full, axis=1, keepdims=True)
     cosines = queries @ full.T / np.linalg.norm(queries, axis=1, keepdims=True)
@@ -46,6 +46,12 @@ def test_theses_rank_by_their_best_chunk_and_ties_by_the_lower_id(
     monkeypatch.setattr(common, "RUN_THESES", 2)
     chunks = [("b", 0.9), ("a", 0.9), ("b", 0.8), ("c", 0.7)]
     assert rank_theses(chunks) == [("a", 0.9), ("b", 0.9)]
+
+
+def test_a_thesis_keeps_the_number_of_its_first_row() -> None:
+    numbers = ThesisNumbers()
+    assert [numbers.number(thesis) for thesis in ["b", "a", "b", "c", "a"]] == [0, 1, 0, 2, 1]
+    assert numbers.theses == ["b", "a", "c"]
 
 
 def test_halfvec_loader_reads_the_binary_form_of_pgvector() -> None:

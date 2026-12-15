@@ -13,17 +13,19 @@ from __future__ import annotations
 
 import time
 
-from common import DIMENSION, connect_bench, connect_dev
-from psycopg import Connection, sql
+from common import (
+    CORPORA,
+    connect_bench,
+    connect_dev,
+    create_entries,
+    has_entries,
+    index_entries,
+)
+from psycopg import Connection
 from psycopg.rows import TupleRow
 
 SOURCE = "index_1.entries"
 COLUMNS = "chunk_id, thesis_id, version, source, vector"
-
-
-def has_entries(bench: Connection[TupleRow]) -> bool:
-    found = bench.execute("SELECT to_regclass('entries')").fetchone()
-    return found is not None and found[0] is not None
 
 
 def copy_entries(dev: Connection[TupleRow], bench: Connection[TupleRow]) -> int:
@@ -36,13 +38,7 @@ def copy_entries(dev: Connection[TupleRow], bench: Connection[TupleRow]) -> int:
     with dev.transaction(), bench.transaction():
         # The deployment allows a statement 30 s, and the copy of 2 GB takes minutes.
         dev.execute("SET LOCAL statement_timeout = 0")
-        bench.execute(
-            sql.SQL(
-                "CREATE TABLE entries ("
-                " chunk_id bigint PRIMARY KEY, thesis_id text NOT NULL, version integer NOT NULL,"
-                " source text NOT NULL, vector halfvec({}) NOT NULL)"
-            ).format(sql.Literal(DIMENSION))
-        )
+        create_entries(bench)
         with (
             dev.cursor().copy(
                 f"COPY (SELECT {COLUMNS} FROM {SOURCE} ORDER BY chunk_id) TO STDOUT (FORMAT BINARY)"
@@ -51,14 +47,14 @@ def copy_entries(dev: Connection[TupleRow], bench: Connection[TupleRow]) -> int:
         ):
             for data in source:
                 target.write(data)
-        bench.execute("CREATE INDEX entries_version ON entries (thesis_id, version)")
+        index_entries(bench)
     row = bench.execute("SELECT count(*) FROM entries").fetchone()
     assert row is not None
     return row[0]
 
 
 def main() -> None:
-    with connect_bench() as bench:
+    with connect_bench(CORPORA["v1"]) as bench:
         started = time.monotonic()
         if has_entries(bench):
             print("entries exists in bench-db, nothing copied")
