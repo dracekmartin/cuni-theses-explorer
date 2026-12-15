@@ -18,9 +18,10 @@ The variants:
 Each setting of the variants other than exact-db searches every query for the 200 nearest chunks,
 writes a run and a results file, and eval/score.py adds the metrics. The cost holds the
 recall@100 of chunks against exact_search.py and the median and 95th percentile of the time
-of a query, measured after 100 queries warm the cache. A build adds its time, the size of
-what it built and the memory of the container. A build is skipped when the results files of
-all its settings have metrics, so a stopped run continues with the build it did not finish.
+of a query, measured after queries warm the cache: every query for the first setting after
+a build, 100 for the others. A build adds its time, the size of what it built, the memory of
+the container and the notices of the build. A build is skipped when the results files of all
+its settings have metrics, so a stopped run continues with the build it did not finish.
 
 Usage, from the root of the repository, for v1 or with `--corpus` for another corpus of
 common.py:
@@ -62,6 +63,7 @@ from common import (
 )
 from numpy.typing import NDArray
 from psycopg import Connection, sql
+from psycopg.errors import Diagnostic
 from psycopg.rows import TupleRow
 
 HNSW_M = (16, 24, 32)
@@ -70,6 +72,10 @@ EF_SEARCH = (200, 400, 1000)
 # The candidates of binary and diskann, which the cosine of the full vectors orders.
 CANDIDATES = (400, 1000, 2000)
 THESES = (20, 50, 100, 200)
+# The number of queries that warm the cache before the measured pass of a setting. The first
+# setting after a build runs every query once instead: on 3 million chunks the index and the
+# table outgrow shared_buffers, and after 100 queries HNSW with ef_search 200 was still
+# slower than the next setting, 400, which does more work.
 WARM_UP = 100
 # An exact search reads every vector for each query, so a sample gives its time.
 EXACT_SAMPLE = 100
@@ -128,6 +134,10 @@ class Build:
     size_bytes: int
     memory_before_bytes: int
     memory_peak_bytes: int
+    # pgvector tells by a notice when the graph outgrows maintenance_work_mem and the build
+    # goes on much slower on disk. pgvectorscale warns when its cache of neighbors fills up
+    # and asks for more maintenance_work_mem.
+    notices: tuple[str, ...]
 
 
 class MemorySampler:
@@ -178,17 +188,27 @@ def build(
     """Run `create`, a statement or a function that creates `relation`, and return the cost."""
     for setting in BUILD_SETTINGS:
         bench.execute(setting)
-    with MemorySampler() as memory:
-        started = time.monotonic()
-        if callable(create):
-            create()
-        else:
-            bench.execute(create)
-        seconds = time.monotonic() - started
+    notices: list[str] = []
+
+    def keep(notice: Diagnostic) -> None:
+        parts = (notice.message_primary, notice.message_detail)
+        notices.append(". ".join(part for part in parts if part))
+
+    bench.add_notice_handler(keep)
+    try:
+        with MemorySampler() as memory:
+            started = time.monotonic()
+            if callable(create):
+                create()
+            else:
+                bench.execute(create)
+            seconds = time.monotonic() - started
+    finally:
+        bench.remove_notice_handler(keep)
     row = bench.execute("SELECT pg_total_relation_size(%s)", (relation,)).fetchone()
     assert row is not None
     print(f"built {relation} in {seconds:.0f} s, {row[0] / 2**30:.2f} GB")
-    return Build(seconds, row[0], memory.before, memory.peak)
+    return Build(seconds, row[0], memory.before, memory.peak, tuple(notices))
 
 
 def build_settings_statement(settings: Mapping[str, str]) -> sql.Composed | None:
@@ -261,6 +281,11 @@ def search_all(
     return found[skipped:], seconds[skipped:]
 
 
+def warm_up_for(position: int, queries: NDArray[np.float32]) -> int:
+    """Return how many queries warm the cache for the setting at `position` after a build."""
+    return len(queries) if position == 0 else WARM_UP
+
+
 def is_measured(corpus: Corpus, setup: str) -> bool:
     path = find_data_folder(corpus) / "results" / f"{setup}.json"
     return path.exists() and "metrics" in json.loads(path.read_text(encoding="utf-8"))
@@ -304,6 +329,8 @@ def record(
             "memory_before_bytes": built.memory_before_bytes,
             "memory_peak_bytes": built.memory_peak_bytes,
         }
+        if built.notices:
+            cost["build_notices"] = list(built.notices)
     if extra is not None:
         cost |= extra
     run = write_run(corpus, setup, rankings)
@@ -339,9 +366,11 @@ def measure_hnsw(bench: Connection[TupleRow], corpus: Corpus, m: int, ef_constru
         " WITH (m = {}, ef_construction = {})"
     ).format(sql.Identifier(INDEX), sql.Literal(m), sql.Literal(ef_construction))
     built = build(bench, statement, INDEX)
-    for ef, setup in setups.items():
+    for position, (ef, setup) in enumerate(setups.items()):
         settings = {"hnsw.iterative_scan": "strict_order", "hnsw.ef_search": str(ef)}
-        found, seconds = search_all(bench, queries, HNSW_SEARCH, {}, settings, INDEX)
+        found, seconds = search_all(
+            bench, queries, HNSW_SEARCH, {}, settings, INDEX, warm_up_for(position, queries)
+        )
         strategy = {"index": "hnsw", "m": m, "ef_construction": ef_construction, "ef_search": ef}
         description = f"HNSW over halfvec, m {m}, ef_construction {ef_construction}."
         record(corpus, setup, description, found, seconds, strategy, built)
@@ -359,12 +388,13 @@ def measure_binary(bench: Connection[TupleRow], corpus: Corpus) -> None:
         " USING hnsw ((binary_quantize(vector)::bit(1024)) bit_hamming_ops)"
     ).format(sql.Identifier(INDEX))
     built = build(bench, statement, INDEX)
-    for count, setup in setups.items():
+    for position, (count, setup) in enumerate(setups.items()):
         # ef_search stops at 1000, and the iterative scan finds the candidates beyond it.
         ef = min(count, 1000)
         settings = {"hnsw.iterative_scan": "strict_order", "hnsw.ef_search": str(ef)}
+        params = {"candidates": count}
         found, seconds = search_all(
-            bench, queries, BINARY_SEARCH, {"candidates": count}, settings, INDEX
+            bench, queries, BINARY_SEARCH, params, settings, INDEX, warm_up_for(position, queries)
         )
         strategy = {
             "index": "hnsw over binary_quantize",
@@ -391,15 +421,16 @@ def measure_diskann(bench: Connection[TupleRow], corpus: Corpus) -> None:
         " num_neighbors = 50, search_list_size = 100, max_alpha = 1.2)"
     ).format(sql.Identifier(INDEX))
     built = build(bench, statement, INDEX)
-    for count, setup in setups.items():
+    for position, (count, setup) in enumerate(setups.items()):
         # The search list holds as many vectors as there are candidates. The variant binary
         # does the same with ef_search, which stops at 1000.
         settings = {
             "diskann.query_search_list_size": str(count),
             "diskann.query_rescore": "0",
         }
+        params = {"candidates": count}
         found, seconds = search_all(
-            bench, queries, DISKANN_SEARCH, {"candidates": count}, settings, INDEX
+            bench, queries, DISKANN_SEARCH, params, settings, INDEX, warm_up_for(position, queries)
         )
         strategy = {
             "index": "diskann over vector(1024), pgvectorscale 0.9.1",
@@ -456,6 +487,7 @@ def measure_theses_text(bench: Connection[TupleRow], corpus: Corpus) -> None:
     ]
     # Most of the cost of these vectors is their embedding, which the database does not see.
     embedding = {"embedding_seconds": round(float(texts["seconds"]), 1), "texts": len(rows)}
+    bench.execute("DROP TABLE IF EXISTS thesis_texts")
     built = build(bench, lambda: copy_thesis_texts(bench, rows), "thesis_texts")
     bench.execute("ANALYZE thesis_texts")
     kind = "the vectors of their title and abstract"
@@ -464,7 +496,6 @@ def measure_theses_text(bench: Connection[TupleRow], corpus: Corpus) -> None:
 
 def copy_thesis_texts(bench: Connection[TupleRow], rows: Sequence[tuple[str, str, str]]) -> None:
     """Create the table thesis_texts from rows of a thesis id, a language and a vector as text."""
-    bench.execute("DROP TABLE IF EXISTS thesis_texts")
     with bench.transaction():
         bench.execute(
             sql.SQL(
@@ -491,9 +522,10 @@ def search_theses(
     extra: Mapping[str, Any] | None = None,
 ) -> None:
     """Measure the search through the nearest theses by `kind` for each count of theses."""
-    for count, setup in setups.items():
+    for position, (count, setup) in enumerate(setups.items()):
+        warm_up = warm_up_for(position, queries)
         found, seconds = search_all(
-            bench, queries, statement, {"theses": count}, {}, "entries_version"
+            bench, queries, statement, {"theses": count}, {}, "entries_version", warm_up
         )
         strategy = {"index": f"theses by {kind}, exact", "theses": count}
         description = f"The {count} nearest theses by {kind}, then their chunks."
@@ -530,8 +562,7 @@ def main() -> None:
     if args.variant == "theses-text" and corpus.name != "v1":
         parser.error("theses-text has the vectors of the theses of v1 only")
     with connect_bench(corpus) as bench:
-        # pgvector tells by a notice when the graph outgrows maintenance_work_mem and the
-        # build goes on much slower on disk.
+        # The notices of a build show as they come, because a build on disk can take hours.
         bench.add_notice_handler(lambda notice: print(f"notice: {notice.message_primary}"))
         if args.variant == "hnsw":
             for m in [args.m] if args.m else HNSW_M:
