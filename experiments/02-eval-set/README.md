@@ -253,4 +253,21 @@ each member as the record that stands for it, without repeats and without theses
 the corpus, as eval/README.md asks. Experiment 05 uses it for the exact search of
 experiment 08.
 
+The semantic search scores MRR@10 0.673 on v3/dev against 0.894 on v1. Of the 1,417 queries
+that both hold with the same text and target, 359 find their target first on v1 and not on
+v3/dev. In 358 of them every thesis above the target is one that v1 does not hold.
+`sample_misses.py` draws six queries of each type whose target is not first and writes the
+target with at most three theses above it to data/eval-v3/misses/. Claude Code read their
+abstracts and judged each thesis above a target. Of the 82, 9 answer the query as well as the
+target and 2 more come from the target's author. 9 of the 30 queries have one of these 11
+above the target, 6 at the first place. 4 of the 9 are `detail` queries, three of them because
+one fact fits several theses. The other 71 are worse answers, 21 of them on the same narrow
+topic, and none above the target of an `exact` query is related to it. Weighted by the misses
+of each type in the whole run, about 28 % of the misses have an equal answer or a thesis of
+the same author at the first place, a rough figure with six queries per type. A single
+relevant target per query thus explains only a part of the drop. The sample also holds two
+pairs of records with one title, department and first name of the author, a thesis and
+a rigorous thesis, which no group joins, because the surname differs and a group joins
+records by title and author.
+
 Thanks to e-INFRA CZ (ID:90254) for the LLM service.
