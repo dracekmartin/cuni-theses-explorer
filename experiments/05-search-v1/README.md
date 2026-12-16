@@ -84,3 +84,49 @@ the candidates, which an index of the whole corpus would do in advance.
 Reproduce: `python experiments/05-search-v1/run.py setups/<setup>.toml` and
 `python experiments/05-search-v1/dspace_run.py [--escaped]`, then `eval/score.py` and
 `eval/compare.py` with `--version v1` as described in eval/README.md.
+
+## DSpace and BGE-M3 on the whole university
+
+Done, 2026-12-15. Corpus and queries: eval/v3/dev (158,091 theses, 1,540 known-item
+queries, no topics yet). 1,465 of the queries are those of v1 word for word. Builds on:
+experiments 02 and 08. Hardware: desktop, Ryzen 5 7600X.
+
+| Setup | Pipeline | MRR@10 | S@1 | S@10 | S@10 cross-lingual | title | about-short | about-sentence | detail | exact |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `dspace` | baseline: the search of DSpace, queries as typed | 0.330 | 0.282 | 0.429 | 0.289 | 0.728 | 0.632 | 0.068 | 0.286 | 0.757 |
+| `dspace-escaped` | the same with the Solr syntax escaped | 0.427* | 0.369 | 0.542* | 0.346* | 0.893 | 0.632 | 0.333 | 0.288 | 0.786 |
+| `bge-m3-semantic` | BGE-M3 alone, exact search over the 30.9 million chunks of experiment 08 | 0.673* | 0.590 | 0.840* | 0.812* | 0.952 | 0.851 | 0.924 | 0.676 | 0.600 |
+
+\* differs from `dspace` with p < 0.05 (paired randomization test over queries). The last
+five columns give Success@10 by query type.
+
+DSpace was asked again for every query on 2026-12-15, one request per second as on v1. The
+answers from October stay with the results of v1, because they do not know the theses DSpace
+got after October. Its results keep only the theses of `corpus.txt`, and a member of a group
+counts as the record that stands for it. Of 1,540 queries, 353 find nothing as typed and 115
+find nothing escaped. Four queries as typed end in a server error, as on v1.
+
+The run of BGE-M3 is the setup `exact` of experiment 08: the 200 nearest chunks of each query
+among all vectors of the whole university, a thesis by its best chunk, as `bge-m3-semantic`
+on v1. That index holds every record with a text, members of groups included, so
+`experiments/02-eval-set/represent_groups.py` writes the run again with each member as its
+representative. 7,900 of its 129,917 lines hold a member, 6,368 lines go as repeats or as
+theses outside the corpus, and MRR@10 rises from 0.657 to 0.673.
+
+Every search does worse than on v1, because the corpus is 31 times larger and more theses
+rank above the target: DSpace from 0.442 to 0.330, escaped from 0.562 to 0.427, BGE-M3
+from 0.894 to 0.673. BGE-M3 still finds the target in the top 10 for 84 % of the queries,
+DSpace for 43 % as typed and 54 % escaped. Across languages it is 81 % against 29 and 35 %.
+The gap is largest for sentence queries (92 % against 33 % escaped) and detail queries
+(68 % against 29 %), where DSpace requires every word of the query.
+
+Queries of the new type `exact` turn the order around. They hold a name, a code, an
+abbreviation or the number of a law, and escaped DSpace finds the target in the top 10 for
+79 % of the 70 queries, BGE-M3 for 60 % (p = 0.01 in the same test, while MRR@10 of 0.634
+against 0.526 does not differ significantly). On v1 a lexical branch added nothing to
+BGE-M3. On the whole university some queries need it, so the hybrid setups need
+a run on v3 before the branch is left out.
+
+Reproduce: `python experiments/05-search-v1/dspace_run.py --version v3/dev [--escaped]`,
+`python experiments/02-eval-set/represent_groups.py` over the results file of `exact` from
+experiment 08, then `eval/score.py` and `eval/compare.py` with `--version v3/dev`.

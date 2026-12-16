@@ -32,12 +32,12 @@ this table.
 
 | Setup | Experiments | Pipeline | MRR@10 | nDCG@10 topics | Version | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| `dspace` | 05 | the search of DSpace, queries as typed | 0.442 | 0.494 | v1 | baseline: what the university runs today |
-| `dspace-escaped` | 05 | the same with the Solr syntax escaped | 0.562 | 0.494 | v1 | reference |
+| `dspace` | 05 | the search of DSpace, queries as typed | 0.330 | n/a | v3/dev | baseline: what the university runs today |
+| `dspace-escaped` | 05 | the same with the Solr syntax escaped | 0.427 | n/a | v3/dev | reference |
 | `01-e5-bm25` | 01, 03, 05 | e5-small and BM25 (simplemma) over chunks, RRF (`01-baseline` in 03) | 0.782 | 0.560 | v1 | reference: experiment 01 |
 | `01-bm25` | 03, 05 | BM25 alone (`01-baseline-lexical` in 03) | 0.760 | 0.515 | v1 | reference |
 | `01-baseline-semantic` | 03 | e5-small alone | 0.872 | 0.626 | v0 | superseded by `bge-m3-semantic` |
-| `bge-m3-semantic` | 03, 05 | BGE-M3 alone | 0.894 | 0.630 | v1 | reference for every BGE-M3 setup |
+| `bge-m3-semantic` | 03, 05, 08 | BGE-M3 alone | 0.673 | n/a | v3/dev | reference for every BGE-M3 setup |
 | `bge-m3-hybrid` | 03 | BGE-M3 and BM25, RRF | 0.908 | 0.663 | v0 | superseded: BM25 at full weight hurts |
 | `bge-m3-meta-hybrid` | 03, 05 | the same plus metadata chunks | 0.881 | 0.602 | v1 | superseded by `bge-m3-meta-weighted` |
 | `bge-m3-meta-weighted` | 05 | the same with BM25 at half weight | 0.894 | 0.636 | v1 | superseded by `bge-m3-top2` |
