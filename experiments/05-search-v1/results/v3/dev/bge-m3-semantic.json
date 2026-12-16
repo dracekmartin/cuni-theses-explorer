@@ -1,0 +1,201 @@
+{
+  "experiment": "05-search-v1",
+  "setup": "bge-m3-semantic",
+  "description": "The run of the setup exact of experiment 08-index-scale, a member of a group counted as the record that stands for it, once.",
+  "run": "data/runs/05-search-v1/v3/dev/bge-m3-semantic.run",
+  "pipeline": {
+    "harvest": {
+      "source": "catalog of the whole university, config/deployment/full.toml",
+      "corpus": "every thesis with a text"
+    },
+    "text_extraction": {
+      "method": "explorer-batch over full.toml, vectors from the cluster"
+    },
+    "chunking": {
+      "chunking": "sentences_1000"
+    },
+    "embedding": {
+      "model": "BAAI/bge-m3",
+      "index_spec": "chunks-1000.bge-m3"
+    },
+    "lexical": null,
+    "strategy": {
+      "search": "exact, numpy over all vectors",
+      "chunk_pool": 200
+    },
+    "reranking": null,
+    "aggregation": {
+      "method": "best chunk"
+    }
+  },
+  "cost": {
+    "hardware": "desktop, Ryzen 5 7600X, PostgreSQL in Docker Desktop with 20 GB for WSL",
+    "chunks": 30856313,
+    "read_and_search_seconds": 1089.8
+  },
+  "eval_version": "v3/dev",
+  "scored_at": "2026-12-15",
+  "metrics": {
+    "known_item": {
+      "all": {
+        "queries": 1540,
+        "mrr@10": 0.6733,
+        "success@1": 0.5896,
+        "success@10": 0.8396,
+        "success@100": 0.9396
+      },
+      "cross_lingual": {
+        "queries": 798,
+        "mrr@10": 0.632,
+        "success@1": 0.5414,
+        "success@10": 0.812,
+        "success@100": 0.9273
+      },
+      "same_language": {
+        "queries": 690,
+        "mrr@10": 0.7313,
+        "success@1": 0.6522,
+        "success@10": 0.8884,
+        "success@100": 0.9696
+      },
+      "by_type": {
+        "title": {
+          "queries": 394,
+          "mrr@10": 0.8004,
+          "success@1": 0.7284,
+          "success@10": 0.9518,
+          "success@100": 0.9822
+        },
+        "about-short": {
+          "queries": 288,
+          "mrr@10": 0.6269,
+          "success@1": 0.5104,
+          "success@10": 0.8507,
+          "success@100": 0.9688
+        },
+        "about-sentence": {
+          "queries": 396,
+          "mrr@10": 0.7863,
+          "success@1": 0.7045,
+          "success@10": 0.9242,
+          "success@100": 0.9874
+        },
+        "detail": {
+          "queries": 392,
+          "mrr@10": 0.4919,
+          "success@1": 0.4107,
+          "success@10": 0.676,
+          "success@100": 0.8622
+        },
+        "exact": {
+          "queries": 70,
+          "mrr@10": 0.5262,
+          "success@1": 0.4857,
+          "success@10": 0.6,
+          "success@100": 0.7429
+        }
+      },
+      "by_lang": {
+        "cs->cs": {
+          "queries": 378,
+          "mrr@10": 0.6978,
+          "success@1": 0.6296,
+          "success@10": 0.8466,
+          "success@100": 0.9524
+        },
+        "cs->en": {
+          "queries": 274,
+          "mrr@10": 0.6546,
+          "success@1": 0.562,
+          "success@10": 0.8431,
+          "success@100": 0.9489
+        },
+        "cs->sk": {
+          "queries": 63,
+          "mrr@10": 0.5556,
+          "success@1": 0.4127,
+          "success@10": 0.7619,
+          "success@100": 0.8889
+        },
+        "en->cs": {
+          "queries": 374,
+          "mrr@10": 0.6525,
+          "success@1": 0.5749,
+          "success@10": 0.8155,
+          "success@100": 0.9358
+        },
+        "en->en": {
+          "queries": 288,
+          "mrr@10": 0.7899,
+          "success@1": 0.7014,
+          "success@10": 0.9444,
+          "success@100": 0.9896
+        },
+        "en->sk": {
+          "queries": 87,
+          "mrr@10": 0.5279,
+          "success@1": 0.4253,
+          "success@10": 0.7356,
+          "success@100": 0.8506
+        },
+        "none->cs": {
+          "queries": 21,
+          "mrr@10": 0.4722,
+          "success@1": 0.4286,
+          "success@10": 0.5714,
+          "success@100": 0.7143
+        },
+        "none->en": {
+          "queries": 23,
+          "mrr@10": 0.6413,
+          "success@1": 0.6087,
+          "success@10": 0.6957,
+          "success@100": 0.7391
+        },
+        "none->sk": {
+          "queries": 8,
+          "mrr@10": 0.4167,
+          "success@1": 0.375,
+          "success@10": 0.5,
+          "success@100": 0.75
+        },
+        "sk->sk": {
+          "queries": 24,
+          "mrr@10": 0.5563,
+          "success@1": 0.4167,
+          "success@10": 0.875,
+          "success@100": 1.0
+        }
+      }
+    },
+    "topic": null,
+    "consistency": {
+      "all": {
+        "rbo": 0.471,
+        "groups": 734
+      },
+      "by_type": {
+        "about-sentence": {
+          "rbo": 0.5193,
+          "groups": 198
+        },
+        "about-short": {
+          "rbo": 0.4506,
+          "groups": 144
+        },
+        "detail": {
+          "rbo": 0.426,
+          "groups": 196
+        },
+        "exact": {
+          "rbo": 0.2829,
+          "groups": 2
+        },
+        "title": {
+          "rbo": 0.4842,
+          "groups": 194
+        }
+      }
+    }
+  }
+}

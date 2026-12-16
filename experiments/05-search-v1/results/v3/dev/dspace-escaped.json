@@ -1,0 +1,190 @@
+{
+  "experiment": "05-search-v1",
+  "setup": "dspace-escaped",
+  "description": "The search of DSpace (OpenSearch over Discovery), restricted to the theses of the corpus, a member of a group counted as the record that stands for it, Solr syntax escaped.",
+  "run": "data/runs/05-search-v1/v3/dev/dspace-escaped.run",
+  "pipeline": {
+    "harvest": {
+      "source": "live DSpace search",
+      "date": "2026-12-15"
+    },
+    "strategy": {
+      "sources": [
+        "DSpace OpenSearch"
+      ],
+      "page_size": 100,
+      "max_depth": 1000,
+      "escaped": true
+    }
+  },
+  "cost": {
+    "pages": 2121,
+    "failed_or_partial_queries": [],
+    "zero_result_queries": 115
+  },
+  "eval_version": "v3/dev",
+  "metrics": {
+    "known_item": {
+      "all": {
+        "queries": 1540,
+        "mrr@10": 0.4273,
+        "success@1": 0.3695,
+        "success@10": 0.5416,
+        "success@100": 0.6032
+      },
+      "cross_lingual": {
+        "queries": 798,
+        "mrr@10": 0.2486,
+        "success@1": 0.2018,
+        "success@10": 0.3459,
+        "success@100": 0.4135
+      },
+      "same_language": {
+        "queries": 690,
+        "mrr@10": 0.618,
+        "success@1": 0.5493,
+        "success@10": 0.7478,
+        "success@100": 0.8029
+      },
+      "by_type": {
+        "title": {
+          "queries": 394,
+          "mrr@10": 0.7639,
+          "success@1": 0.6929,
+          "success@10": 0.8934,
+          "success@100": 0.9822
+        },
+        "about-short": {
+          "queries": 288,
+          "mrr@10": 0.4384,
+          "success@1": 0.3438,
+          "success@10": 0.6319,
+          "success@100": 0.7118
+        },
+        "about-sentence": {
+          "queries": 396,
+          "mrr@10": 0.2881,
+          "success@1": 0.2576,
+          "success@10": 0.3333,
+          "success@100": 0.3662
+        },
+        "detail": {
+          "queries": 392,
+          "mrr@10": 0.1845,
+          "success@1": 0.1429,
+          "success@10": 0.2883,
+          "success@100": 0.3342
+        },
+        "exact": {
+          "queries": 70,
+          "mrr@10": 0.634,
+          "success@1": 0.5571,
+          "success@10": 0.7857,
+          "success@100": 0.8714
+        }
+      },
+      "by_lang": {
+        "cs->cs": {
+          "queries": 378,
+          "mrr@10": 0.5213,
+          "success@1": 0.463,
+          "success@10": 0.6349,
+          "success@100": 0.6799
+        },
+        "cs->en": {
+          "queries": 274,
+          "mrr@10": 0.2637,
+          "success@1": 0.2336,
+          "success@10": 0.3321,
+          "success@100": 0.365
+        },
+        "cs->sk": {
+          "queries": 63,
+          "mrr@10": 0.1222,
+          "success@1": 0.0794,
+          "success@10": 0.1905,
+          "success@100": 0.254
+        },
+        "en->cs": {
+          "queries": 374,
+          "mrr@10": 0.2677,
+          "success@1": 0.2112,
+          "success@10": 0.385,
+          "success@100": 0.4652
+        },
+        "en->en": {
+          "queries": 288,
+          "mrr@10": 0.7233,
+          "success@1": 0.6389,
+          "success@10": 0.8785,
+          "success@100": 0.9479
+        },
+        "en->sk": {
+          "queries": 87,
+          "mrr@10": 0.2107,
+          "success@1": 0.1494,
+          "success@10": 0.3333,
+          "success@100": 0.4598
+        },
+        "none->cs": {
+          "queries": 21,
+          "mrr@10": 0.7143,
+          "success@1": 0.619,
+          "success@10": 0.8571,
+          "success@100": 0.8571
+        },
+        "none->en": {
+          "queries": 23,
+          "mrr@10": 0.5765,
+          "success@1": 0.5217,
+          "success@10": 0.7391,
+          "success@100": 0.8696
+        },
+        "none->sk": {
+          "queries": 8,
+          "mrr@10": 0.622,
+          "success@1": 0.5,
+          "success@10": 0.875,
+          "success@100": 0.875
+        },
+        "sk->sk": {
+          "queries": 24,
+          "mrr@10": 0.8764,
+          "success@1": 0.8333,
+          "success@10": 0.9583,
+          "success@100": 1.0
+        }
+      }
+    },
+    "topic": null,
+    "consistency": {
+      "all": {
+        "rbo": 0.1868,
+        "groups": 612
+      },
+      "by_type": {
+        "about-sentence": {
+          "rbo": 0.032,
+          "groups": 140
+        },
+        "about-short": {
+          "rbo": 0.1888,
+          "groups": 132
+        },
+        "detail": {
+          "rbo": 0.055,
+          "groups": 144
+        },
+        "exact": {
+          "rbo": 0.6969,
+          "groups": 2
+        },
+        "title": {
+          "rbo": 0.3898,
+          "groups": 194
+        }
+      }
+    }
+  },
+  "scored_at": "2026-12-15"
+}
