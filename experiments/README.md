@@ -13,7 +13,7 @@ answered before code goes into `apps/` or `libs/`. Every README follows
 | [05-search-v1](05-search-v1/README.md) | Do the findings of experiment 03 hold on 5,000 theses of the whole university, how does the search of DSpace compare, and which further steps help? | done, 2026-10-13 |
 | [06-maps](06-maps/README.md) | How can the theses be shown as an interactive map and a graph of topic similarity, with filters and a generated explanation of why two theses are similar? | prototypes done, 2026-12-14: a topic map, the neighborhood of a thesis with explained edges, bridges between faculties and a language map. 292 of the 575 claims of the LLM about the 30 sample edges and the 127 bridges held for both theses |
 | [07-overview](07-overview/README.md) | Can the overview of the design answer a question with a short summary backed by concrete theses, and stop when the repository has nothing to say? | prototype done, 2026-12-13: 15 of 20 queries answered, faults that the verifier and the gates let through in all six overviews read against their chunks, a check of the grades by a person postponed |
-| [09-university-rerank](09-university-rerank/README.md) | Does the cross-encoder of `bge-m3-rerank` lift BGE-M3 on all theses of the university as much as on v1? | done, 2026-12-16: MRR@10 on eval/v3/dev rises from 0.657 to 0.725, a larger step than on v1 (0.894 to 0.933) |
+| [09-university-rerank](09-university-rerank/README.md) | Does the cross-encoder of `bge-m3-rerank` lift BGE-M3 on all theses of the university as much as on v1? | done, 2026-12-16: MRR@10 on eval/v3/dev rises from 0.673 to 0.742, a larger step than on v1 (0.894 to 0.933) |
 
 ## Comparing experiments
 
@@ -43,7 +43,7 @@ this table.
 | `bge-m3-meta-hybrid` | 03, 05 | the same plus metadata chunks | 0.881 | 0.602 | v1 | superseded by `bge-m3-meta-weighted` |
 | `bge-m3-meta-weighted` | 05 | the same with BM25 at half weight | 0.894 | 0.636 | v1 | superseded by `bge-m3-top2` |
 | `bge-m3-meta-rerank` | 03, 05 | meta-hybrid with a cross-encoder over the top 50 chunks | 0.948 | 0.640 | v1 | best on known items |
-| `bge-m3-rerank` | 05, 09 | BGE-M3 with the cross-encoder | 0.725 | n/a | v3/dev | best measured on the whole university, where BGE-M3 alone has 0.657 (`exact` in experiments 08 and 09), both with theses outside the corpus in the run. On v1 0.933, second on known items |
+| `bge-m3-rerank` | 05, 09 | BGE-M3 with the cross-encoder | 0.742 | n/a | v3/dev | best measured on the whole university, against 0.673 of `bge-m3-semantic`. On v1 0.933, second on known items |
 | `bge-m3-sparse` | 05 | the learned lexical weights of BGE-M3 alone | 0.786 | 0.524 | v1 | candidate lexical branch: beats BM25 without a lemmatizer |
 | `bge-m3-dense-sparse` | 05 | BGE-M3 plus 0.3 times its lexical weights | 0.897 | 0.624 | v1 | dead end: adds nothing to BGE-M3 |
 | `bge-m3-qwen3` | 05 | BGE-M3, top 100 chunks rescored by Qwen3-Embedding-0.6B | 0.890 | 0.650 | v1 | dead end on the laptop: no significant gain, the 4B model is untested |

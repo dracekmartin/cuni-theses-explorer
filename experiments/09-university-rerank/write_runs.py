@@ -9,13 +9,16 @@ config/deployment/full.toml tells the thesis of each chunk, because the cluster 
 thesis ids. The script writes the runs and their results files into
 data/09-university-rerank/ of the main checkout, next to `candidates.npz` from the
 cluster, and compares the run `exact` with that of experiment 08 when it finds it. As
-there, both runs rank every thesis that has a chunk, also the ones that corpus.txt of
-eval/v3/dev leaves out.
+there, both runs rank every thesis that has a chunk, also twin records of one thesis,
+so represent_groups.py of experiment 02 writes them again with the groups of v3.
 
 Usage, from the root of the repository, with the password of the database of full.toml:
     EXPLORER_DATABASE_PASSWORD=... uv run python experiments/09-university-rerank/write_runs.py
-    python eval/score.py --version v3/dev --results <data>/results/exact.json
-    python eval/score.py --version v3/dev --results <data>/results/bge-m3-rerank.json
+    uv run python experiments/02-eval-set/represent_groups.py --version v3/dev \\
+        --source <data>/results/exact.json --experiment 09-university-rerank --setup exact
+    python eval/score.py --version v3/dev \\
+        --results experiments/09-university-rerank/results/v3/dev/exact.json
+then the last two again for bge-m3-rerank.
 """
 
 from __future__ import annotations

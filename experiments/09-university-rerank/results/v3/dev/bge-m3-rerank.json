@@ -1,0 +1,206 @@
+{
+  "experiment": "09-university-rerank",
+  "setup": "bge-m3-rerank",
+  "description": "The run of the setup bge-m3-rerank of experiment 09-university-rerank, a member of a group counted as the record that stands for it, once.",
+  "run": "data/runs/09-university-rerank/v3/dev/bge-m3-rerank.run",
+  "pipeline": {
+    "harvest": {
+      "source": "catalog of the whole university, config/deployment/full.toml",
+      "corpus": "every thesis with a text"
+    },
+    "text_extraction": {
+      "method": "explorer-batch over full.toml"
+    },
+    "chunking": {
+      "chunking": "sentences_1000"
+    },
+    "embedding": {
+      "model": "BAAI/bge-m3",
+      "index_spec": "chunks-1000.bge-m3"
+    },
+    "lexical": null,
+    "strategy": {
+      "search": "exact, torch on one GPU",
+      "chunk_pool": 200
+    },
+    "reranking": {
+      "model": "BAAI/bge-reranker-v2-m3",
+      "candidates": 50,
+      "max_length": 512
+    },
+    "aggregation": {
+      "method": "best chunk"
+    }
+  },
+  "cost": {
+    "hardware": "MFF cluster, uk-g6-05, one NVIDIA L40S",
+    "chunks": 30856313,
+    "search_seconds": 309.4,
+    "rerank_seconds": 205.0
+  },
+  "eval_version": "v3/dev",
+  "scored_at": "2026-12-16",
+  "metrics": {
+    "known_item": {
+      "all": {
+        "queries": 1540,
+        "mrr@10": 0.7419,
+        "success@1": 0.6708,
+        "success@10": 0.8721,
+        "success@100": 0.9396
+      },
+      "cross_lingual": {
+        "queries": 798,
+        "mrr@10": 0.7043,
+        "success@1": 0.6328,
+        "success@10": 0.8496,
+        "success@100": 0.9273
+      },
+      "same_language": {
+        "queries": 690,
+        "mrr@10": 0.7964,
+        "success@1": 0.7232,
+        "success@10": 0.9145,
+        "success@100": 0.9696
+      },
+      "by_type": {
+        "title": {
+          "queries": 394,
+          "mrr@10": 0.881,
+          "success@1": 0.8299,
+          "success@10": 0.9594,
+          "success@100": 0.9822
+        },
+        "about-short": {
+          "queries": 288,
+          "mrr@10": 0.7118,
+          "success@1": 0.6285,
+          "success@10": 0.8785,
+          "success@100": 0.9688
+        },
+        "about-sentence": {
+          "queries": 396,
+          "mrr@10": 0.8235,
+          "success@1": 0.7601,
+          "success@10": 0.9369,
+          "success@100": 0.9874
+        },
+        "detail": {
+          "queries": 392,
+          "mrr@10": 0.573,
+          "success@1": 0.4796,
+          "success@10": 0.7526,
+          "success@100": 0.8622
+        },
+        "exact": {
+          "queries": 70,
+          "mrr@10": 0.5663,
+          "success@1": 0.5143,
+          "success@10": 0.6571,
+          "success@100": 0.7429
+        }
+      },
+      "by_lang": {
+        "cs->cs": {
+          "queries": 378,
+          "mrr@10": 0.7611,
+          "success@1": 0.6825,
+          "success@10": 0.8862,
+          "success@100": 0.9524
+        },
+        "cs->en": {
+          "queries": 274,
+          "mrr@10": 0.7053,
+          "success@1": 0.6387,
+          "success@10": 0.8467,
+          "success@100": 0.9489
+        },
+        "cs->sk": {
+          "queries": 63,
+          "mrr@10": 0.5735,
+          "success@1": 0.4603,
+          "success@10": 0.7937,
+          "success@100": 0.8889
+        },
+        "en->cs": {
+          "queries": 374,
+          "mrr@10": 0.7376,
+          "success@1": 0.6684,
+          "success@10": 0.8717,
+          "success@100": 0.9358
+        },
+        "en->en": {
+          "queries": 288,
+          "mrr@10": 0.8502,
+          "success@1": 0.7847,
+          "success@10": 0.9549,
+          "success@100": 0.9896
+        },
+        "en->sk": {
+          "queries": 87,
+          "mrr@10": 0.6526,
+          "success@1": 0.5862,
+          "success@10": 0.8046,
+          "success@100": 0.8506
+        },
+        "none->cs": {
+          "queries": 21,
+          "mrr@10": 0.4976,
+          "success@1": 0.4762,
+          "success@10": 0.5714,
+          "success@100": 0.7143
+        },
+        "none->en": {
+          "queries": 23,
+          "mrr@10": 0.6304,
+          "success@1": 0.5652,
+          "success@10": 0.6957,
+          "success@100": 0.7391
+        },
+        "none->sk": {
+          "queries": 8,
+          "mrr@10": 0.75,
+          "success@1": 0.75,
+          "success@10": 0.75,
+          "success@100": 0.75
+        },
+        "sk->sk": {
+          "queries": 24,
+          "mrr@10": 0.7073,
+          "success@1": 0.625,
+          "success@10": 0.875,
+          "success@100": 1.0
+        }
+      }
+    },
+    "topic": null,
+    "consistency": {
+      "all": {
+        "rbo": 0.4837,
+        "groups": 734
+      },
+      "by_type": {
+        "about-sentence": {
+          "rbo": 0.5222,
+          "groups": 198
+        },
+        "about-short": {
+          "rbo": 0.4838,
+          "groups": 144
+        },
+        "detail": {
+          "rbo": 0.4269,
+          "groups": 196
+        },
+        "exact": {
+          "rbo": 0.1499,
+          "groups": 2
+        },
+        "title": {
+          "rbo": 0.5053,
+          "groups": 194
+        }
+      }
+    }
+  }
+}
