@@ -247,4 +247,10 @@ earlier than the plan says, so that the search of DSpace can run on `dev` (exper
 before the index of the whole university exists. When the catalog or the stored texts
 change before the index is built, a rerun writes the corpus and the queries again together.
 
+A run over the index of the whole university can rank a member of a group, which the
+corpus leaves out. `represent_groups.py` writes such a run of another experiment again with
+each member as the record that stands for it, without repeats and without theses outside
+the corpus, as eval/README.md asks. Experiment 05 uses it for the exact search of
+experiment 08.
+
 Thanks to e-INFRA CZ (ID:90254) for the LLM service.
