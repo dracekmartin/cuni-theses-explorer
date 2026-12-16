@@ -14,7 +14,7 @@ Four prototypes came out, each one file in `data/06-maps/` that opens without a 
   `gpt-oss-120b`, a search over the titles, and filters by faculty, type, language and
   year.
 - `neighborhood.html`: a thesis with its 10 nearest theses by three representations, and
-  30 edges explained from their chunk pairs.
+  45 edges explained from their chunk pairs, 15 of them from three theses chosen by hand.
 - `bridges.html`: a matrix of the neighbor edges between the 17 faculties against a random
   model, each pair of faculties with the topics it joins and one explained edge.
 - `language-map.png`: map v1 by the language of each thesis, next to a test of BGE-M3 on
@@ -23,7 +23,8 @@ Four prototypes came out, each one file in `data/06-maps/` that opens without a 
 For the design it follows that the mean of the chunk vectors of a thesis is enough for the
 map: no other representation does clearly better on the topics, and it needs no model. An
 explanation of a pair of theses needs a check of each claim. Of the 575 claims of
-`gpt-oss-120b`, 292 held for both theses, and most of the others held for one thesis only.
+`gpt-oss-120b` about the 30 sample edges and the 127 bridges, 292 held for both theses,
+and most of the others held for one thesis only.
 BGE-M3 finds the abstract of the same thesis in the other language in 98.6 % of cases, but
 among the next neighbors it prefers its own language, English texts more than Czech ones.
 
@@ -116,7 +117,7 @@ them out, and zooming out shows them.
 
 ## Neighborhood and explanations of edges
 
-`data/06-maps/neighborhood.html` is one file of 3.9 MB that opens in a browser without a
+`data/06-maps/neighborhood.html` is one file of 4.1 MB that opens in a browser without a
 server and without the internet. It shows a thesis in the middle and its 10 nearest theses
 around it, closer the more similar. Blue neighbors come from the faculty of the thesis in
 the middle, orange ones from another faculty. A click on a neighbor shows why the two
@@ -128,13 +129,13 @@ of teachers in kindergartens has two theses on the evaluation of health care sta
 its 10 nearest, and by the chunk mean it has none. The page draws with sigma.js 4.1 on
 graphology 0.26. Both libraries are pinned by their SHA-256 and copied into the page.
 
-A static page cannot call the LLM, so `explain_edges.py` explains 30 edges in advance.
-They are the edges of six sample theses, one random thesis with at least 20 chunks from
-each of the six largest faculties, to their five nearest neighbors by `chunk-mean`. Of
-the 30 edges, 14 lead to another faculty and 4 to a thesis in another language. Each edge
-gets 5 chunk pairs. A chunk of A comes first when its best match in B beats its mean best
-match over the 100 nearest theses of A by the most, and it brings its best chunk of B,
-each chunk of B once. The declarations and acknowledgements that `chunk_pairs.py` marks
+A static page cannot call the LLM, so `explain_edges.py` explains edges in advance. The
+first 30 are the edges of six sample theses, one random thesis with at least 20 chunks
+from each of the six largest faculties, to their five nearest neighbors by `chunk-mean`.
+Of the 30 edges, 14 lead to another faculty and 4 to a thesis in another language. Each
+edge gets 5 chunk pairs. A chunk of A comes first when its best match in B beats its mean
+best match over the 100 nearest theses of A by the most, and it brings its best chunk of
+B, each chunk of B once. The declarations and acknowledgements that `chunk_pairs.py` marks
 are left out. The cosines of the 150 pairs run from 0.54 to 0.89, with a median of 0.73.
 
 `gpt-oss-120b` sees only the chunk pairs, not the titles. It names up to four aspects
@@ -165,6 +166,24 @@ passages do not carry, but not a misreading that both roles share. One of the 15
 a title page with the name of the supervisor. Its PDF text reads "Podkování" for
 "Poděkování", so the net for acknowledgements missed it, and the aspect built on it failed
 the check.
+
+The other 15 edges belong to three theses of the Faculty of Mathematics and Physics that
+`--theses` names, so that a reader from software engineering can judge the explanations:
+a bachelor thesis on refactoring if statements in C# (20.500.11956/192893), a doctoral
+thesis on static analysis of PHP (20.500.11956/68903) and a master thesis on testing the
+performance of Java applications at run time (20.500.11956/62560). The page opens on the
+first of them. Of their 54 aspects, 16 held by the check, against 62 of 115 in the random
+sample. Each aspect was also read by hand against its passages: 14 are true, and the
+reading agreed with the check on 46 of the 54. The check passed 5 claims that the
+passages do not carry, such as that both theses use sampling profilers, but one rejects
+them and the other only describes them. As in the random sample, most failed aspects hold
+for one thesis only, 32 of 38 by the check. Other failed aspects join two meanings of one
+word: the index of a PHP array and the index of a database, a Java agent and an agent of
+a simulation, two different classes named `MeasurementContext`. Others rest on formal
+text: a list of references, the outline of a thesis, and the title pages of two doctoral
+theses with the same supervisor and address. The acknowledgements of these two theses
+begin "I would like to thank" and "My thanks also go to", and the net for
+acknowledgements misses both.
 
 ## Bridges between faculties
 
@@ -252,7 +271,7 @@ uv run python experiments/06-maps/thesis_vectors.py
 uv run python experiments/06-maps/chunk_pairs.py
 uv run python experiments/06-maps/compare_neighbors.py
 uv run python experiments/06-maps/topic_map.py
-uv run python experiments/06-maps/explain_edges.py
+uv run python experiments/06-maps/explain_edges.py --theses 20.500.11956/192893 20.500.11956/68903 20.500.11956/62560
 uv run python experiments/06-maps/neighborhood.py
 uv run python experiments/06-maps/bridges.py
 uv run python experiments/06-maps/language_map.py

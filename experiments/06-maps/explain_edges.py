@@ -15,14 +15,21 @@ gpt-oss-120b names up to four aspects that both theses share (topic, method, dat
 domain), each with the pairs it rests on. Then it checks every aspect against the cited
 passages, for A and B separately, and an aspect holds only when both sides support it.
 
+Theses named with --theses get their five edges explained the same way, for a reader who
+wants an example from a field they know. Their chunk pairs go to a file of their own, so
+the random sample keeps its pairs and its saved answers. In explanations.json their edges
+come first, which makes the neighborhood page open on the first of them, and they get a
+summary of their own.
+
 Run from the repository root after chunk_pairs.py, with the password of the dev database
 in EXPLORER_DATABASE_PASSWORD and EINFRA_API_KEY in .env:
 
-    uv run python experiments/06-maps/explain_edges.py
+    uv run python experiments/06-maps/explain_edges.py [--theses 20.500.11956/192893 ...]
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from collections import Counter
@@ -59,6 +66,7 @@ KINDS = ("téma", "metoda", "data", "oblast")
 SETTINGS = f"{REPRESENTATION} {SEED} {SAMPLE_FACULTIES} {EDGES_PER_SAMPLE} {PAIRS} {MIN_CHUNKS}"
 
 PAIRS_FILE = WORK_DIR / "edge-pairs.json"
+CHOSEN_PAIRS_FILE = WORK_DIR / "edge-pairs-chosen.json"
 EXPLANATIONS_FILE = WORK_DIR / "explanations.json"
 EXPLAIN_DIR = WORK_DIR / "llm" / "explanations"
 CHECK_DIR = WORK_DIR / "llm" / "checks"
@@ -179,10 +187,18 @@ def pair_edges(
     return result
 
 
-def build_edge_pairs(theses: list[Thesis]) -> list[dict[str, Any]]:
-    """Return the edges of the sample theses with the texts of their chunk pairs."""
+def build_edge_pairs(theses: list[Thesis], samples: list[int] | None) -> list[dict[str, Any]]:
+    """Return the edges of the sample theses with the texts of their chunk pairs.
+
+    `samples` are rows of `theses`, None for the random sample of `choose_samples`.
+    """
     ids = [thesis.thesis_id for thesis in theses]
-    chunks = load_chunk_vectors(ids)
+    chunks = load_chunk_vectors(ids, mapped=True)
+    sizes = np.diff(chunks.starts)
+    if samples is None:
+        samples = choose_samples(theses, chunks)
+    elif short := [ids[row] for row in samples if sizes[row] < MIN_CHUNKS]:
+        raise SystemExit(f"fewer than {MIN_CHUNKS} chunks: {', '.join(short)}")
     neighbors, similarities = load_graph(REPRESENTATION, ids)
     chosen = [
         {
@@ -191,7 +207,7 @@ def build_edge_pairs(theses: list[Thesis]) -> list[dict[str, Any]]:
             "rank": rank + 1,
             "similarity": round(float(similarities[a, rank]), 4),
         }
-        for a in choose_samples(theses, chunks)
+        for a in samples
         for rank in range(EDGES_PER_SAMPLE)
     ]
     return pair_edges(ids, chunks, chosen)
@@ -325,14 +341,43 @@ def summarize(edges: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--theses",
+        nargs="+",
+        default=[],
+        metavar="ID",
+        help="explain the edges of these theses too, such as 20.500.11956/192893",
+    )
+    return parser.parse_args()
+
+
 def main() -> int:
+    args = parse_args()
+    # A thesis named twice would get its edges twice and count twice in the summary.
+    named = list(dict.fromkeys(args.theses))
     theses = read_theses()
-    edges = load_or_build(PAIRS_FILE, SETTINGS, lambda: build_edge_pairs(theses))
+    row_of = {thesis.thesis_id: row for row, thesis in enumerate(theses)}
+    if unknown := [thesis_id for thesis_id in named if thesis_id not in row_of]:
+        raise SystemExit(f"not on the map: {', '.join(unknown)}")
+    sample = load_or_build(PAIRS_FILE, SETTINGS, lambda: build_edge_pairs(theses, None))
+    chosen: list[dict[str, Any]] = []
+    if named:
+        rows = [row_of[thesis_id] for thesis_id in named]
+        chosen_key = [SETTINGS, *named]
+        chosen = load_or_build(
+            CHOSEN_PAIRS_FILE, chosen_key, lambda: build_edge_pairs(theses, rows)
+        )
+    edges = chosen + sample
     explain(edges)
-    summary = summarize(edges)
-    output = {"model": MODEL, "representation": REPRESENTATION, "summary": summary, "edges": edges}
+    summary = summarize(sample)
+    output: dict[str, Any] = {"model": MODEL, "representation": REPRESENTATION, "summary": summary}
+    if chosen:
+        output["chosen"] = {"theses": named, "summary": summarize(chosen)}
+    output["edges"] = edges
     EXPLANATIONS_FILE.write_text(json.dumps(output, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(json.dumps(summary, indent=2))
+    print(json.dumps({key: value for key, value in output.items() if key != "edges"}, indent=2))
     return 0
 
 

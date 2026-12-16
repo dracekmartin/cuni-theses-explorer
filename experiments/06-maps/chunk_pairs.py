@@ -31,9 +31,12 @@ database in EXPLORER_DATABASE_PASSWORD:
 from __future__ import annotations
 
 import json
+import struct
 import sys
 import time
+import zipfile
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -85,14 +88,16 @@ class ChunkVectors:
     """The chunk vectors of the map, grouped by thesis in the order of theses.jsonl."""
 
     chunk_ids: npt.NDArray[np.int64]
-    vectors: Matrix
+    # In memory as float32, or as stored, float16 mapped from disk.
+    vectors: Matrix | npt.NDArray[np.float16]
     # Row range of each thesis: its chunks are rows starts[t] to starts[t + 1].
     starts: npt.NDArray[np.int64]
     is_template: npt.NDArray[np.bool_]
     export_seconds: int
 
     def of(self, thesis: int) -> Matrix:
-        return self.vectors[self.starts[thesis] : self.starts[thesis + 1]]
+        rows = self.vectors[self.starts[thesis] : self.starts[thesis + 1]]
+        return np.asarray(rows, dtype=np.float32)
 
 
 def export_chunk_vectors(connection: Any, ids: list[str]) -> None:
@@ -132,14 +137,49 @@ def export_chunk_vectors(connection: Any, ids: list[str]) -> None:
     )
 
 
-def load_chunk_vectors(ids: list[str]) -> ChunkVectors:
+def map_npz_member(path: Path, name: str) -> npt.NDArray[Any]:
+    """Return the array `name` of the npz file `path` mapped from disk, without reading it.
+
+    np.load reads a member of an npz file whole. np.savez stores the members uncompressed,
+    so each member is a .npy file inside the archive, and its array can be mapped.
+    """
+    with zipfile.ZipFile(path) as archive:
+        info = archive.getinfo(f"{name}.npy")
+    if info.compress_type != zipfile.ZIP_STORED:
+        raise ValueError(f"{path}: {name} is compressed and cannot be mapped")
+    with path.open("rb") as file:
+        # np.savez writes the zip64 extra field only into the local header, so its length
+        # comes from there: the central directory says 0 bytes, and the offset would be off.
+        file.seek(info.header_offset + 26)
+        name_length, extra_length = struct.unpack("<2H", file.read(4))
+        file.seek(info.header_offset + 30 + name_length + extra_length)
+        version = np.lib.format.read_magic(file)
+        if version == (1, 0):
+            shape, fortran_order, dtype = np.lib.format.read_array_header_1_0(file)
+        else:
+            shape, fortran_order, dtype = np.lib.format.read_array_header_2_0(file)
+        offset = file.tell()
+    order = "F" if fortran_order else "C"
+    return np.memmap(path, dtype=dtype, mode="r", offset=offset, shape=shape, order=order)
+
+
+def load_chunk_vectors(ids: list[str], *, mapped: bool = False) -> ChunkVectors:
+    """Return the stored chunk vectors of the theses `ids`.
+
+    With `mapped`, the vectors stay on disk and the chunks of a thesis are read when used.
+    Loading all of them takes 6 GB of memory, too much to explain a few edges.
+    """
     with np.load(CHUNKS_FILE) as stored:
         if stored["ids"].tolist() != ids:
             raise ValueError("chunk vectors: built for other theses, delete the file")
         counts = np.bincount(stored["owners"], minlength=len(ids))
         return ChunkVectors(
             chunk_ids=stored["chunk_ids"],
-            vectors=stored["vectors"].astype(np.float32),
+            vectors=(
+                map_npz_member(CHUNKS_FILE, "vectors")
+                if mapped
+                else stored["vectors"].astype(np.float32)
+            ),
             starts=np.concatenate([[0], np.cumsum(counts)]).astype(np.int64),
             is_template=stored["is_template"],
             export_seconds=int(stored["export_seconds"]),
