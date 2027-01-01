@@ -6,7 +6,7 @@ services:
   # The catalog, the chunks and the indexes. The port listens only on this machine, for the
   # batch commands that run on the host with its GPU.
   db:
-    image: pgvector/pgvector:0.8.7-pg18-trixie@sha256:ab49524d18df7200b74ac9a475e1db6297fc1eb57da4c214c63d10ecc4b754fa
+    image: pgvector/pgvector:1.0.0-pg18-trixie@sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d
     # PostgreSQL as PID 1 adopts every orphan in the container, such as a process that
     # `docker exec` started in the background, and takes an orphan that ends with any exit
     # code but 0 or 1 for a crashed backend: it ends every connection and recovers. With
@@ -45,7 +45,7 @@ services:
   test-db:
     # The digest fixes the image, which a new minor release of PostgreSQL can replace under
     # the same tag. Dependabot moves both.
-    image: pgvector/pgvector:0.8.7-pg18-trixie@sha256:ab49524d18df7200b74ac9a475e1db6297fc1eb57da4c214c63d10ecc4b754fa
+    image: pgvector/pgvector:1.0.0-pg18-trixie@sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d
     profiles: ["test"]
     # As in db, so that an orphan never ends the connections of the tests.
     init: true
